@@ -4,10 +4,10 @@ import android.net.LocalSocket
 import android.net.LocalSocketAddress
 import android.os.SystemClock
 import android.util.Log
-import app.trierarch.input.AndroidImeEvent
-import app.trierarch.input.AndroidImeEventSink
-import app.trierarch.input.DesktopImeRouter
-import app.trierarch.input.TextChannelAvailability
+import com.droidspaces.app.input.AndroidImeEvent
+import com.droidspaces.app.input.AndroidImeEventSink
+import com.droidspaces.app.input.DesktopImeRouter
+import com.droidspaces.app.input.TextChannelAvailability
 import java.io.DataOutputStream
 import java.io.File
 import java.util.concurrent.ExecutorService
