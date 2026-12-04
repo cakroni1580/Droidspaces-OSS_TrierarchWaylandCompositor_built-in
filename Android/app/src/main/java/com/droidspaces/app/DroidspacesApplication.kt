@@ -26,11 +26,22 @@ class DroidspacesApplication : Application() {
         // Set TMPDIR for native operations (if any)
         Os.setenv("TMPDIR", cacheDir.absolutePath, true)
 
-        // Restore Wayland compositor if the user had it enabled before the app
-        // was killed (OOM, swipe-close, etc.). The compositor must be up before
-        // any container with enable_wayland=1 is started.
-        if (PreferencesManager.getInstance(this).isWaylandCompositorEnabled) {
-            WaylandBridge.start(this)
+        // Restore Wayland compositor if it was enabled before the app was killed.
+        val preferences = PreferencesManager.getInstance(this)
+
+        if (preferences.isWaylandCompositorEnabled) {
+            val started = WaylandBridge.start(
+                context = this,
+                bufferMode = WaylandBridge.BUFFER_DMABUF,
+                desktopScalePercent = 100,
+            )
+
+            if (!started) {
+                android.util.Log.e(
+                    "DroidspacesApplication",
+                    "Failed to restore Wayland compositor",
+                )
+            }
         }
 
         // Pre-load system info in parallel on boot (non-blocking)
