@@ -1,7 +1,7 @@
 package com.droidspaces.app.wayland
 
 import android.os.SystemClock
-import app.trierarch.input.PointerEventSink
+import com.droidspaces.app.input.PointerEventSink
 
 /** Forwards protocol-independent Android pointer events to the Wayland compositor. */
 internal object WaylandPointerEventSink : PointerEventSink {
