@@ -30,7 +30,7 @@ class DroidspacesApplication : Application() {
         // was killed (OOM, swipe-close, etc.). The compositor must be up before
         // any container with enable_wayland=1 is started.
         if (PreferencesManager.getInstance(this).isWaylandCompositorEnabled) {
-            WaylandManager.start(this)
+            WaylandBridge.start(this)
         }
 
         // Pre-load system info in parallel on boot (non-blocking)
