@@ -1,4 +1,4 @@
-package app.trierarch.input
+package com.droidspaces.app.input
 
 import android.view.KeyEvent
 
