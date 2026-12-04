@@ -25,7 +25,7 @@ project(droidspaces-wayland C)
 # ---------------------------------------------------------------------------
 
 set(TRIERARCH_ROOT
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../third_party/trierarch"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../third_party/trierarch/wayland-host"
 )
 
 set(COMPOSITOR_SRC
