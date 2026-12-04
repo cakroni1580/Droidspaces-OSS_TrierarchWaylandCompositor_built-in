@@ -217,9 +217,13 @@ fun SettingsScreen(
                         prefsManager.isWaylandCompositorEnabled = checked
 
                              if (checked) {
-                                 WaylandBridge.start(context)
+                                 WaylandBridge.start(
+                                     context,
+                                     WaylandBridge.BUFFER_DMABUF,
+                                     100
+                                 )
                              } else {
-                                 WaylandBridge.stop(context)
+                                 WaylandBridge.stop()
                              }
                         }
                     )
