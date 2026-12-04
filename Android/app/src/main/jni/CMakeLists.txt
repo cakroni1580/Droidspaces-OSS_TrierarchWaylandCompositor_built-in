@@ -73,7 +73,7 @@ set_target_properties(ffi PROPERTIES
 add_library(wayland-compositor SHARED
 
     # Droidspaces JNI bridge
-    ds_wayland_bridge.c
+    #ds_wayland_bridge.c
 
     # Trierarch compositor core
     ${COMPOSITOR_SRC}/compositor.c
