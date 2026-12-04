@@ -2,7 +2,7 @@ package com.droidspaces.app.input
 
 import android.content.Context
 import android.util.Log
-import app.trierarch.wayland.WaylandBridge
+import com.droidspaces.app.wayland.WaylandBridge
 import java.io.BufferedInputStream
 import java.io.DataInputStream
 import java.io.EOFException
