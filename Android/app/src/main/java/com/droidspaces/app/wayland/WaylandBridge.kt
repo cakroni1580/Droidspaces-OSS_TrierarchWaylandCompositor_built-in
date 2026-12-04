@@ -1,5 +1,6 @@
 package com.droidspaces.app.wayland
 
+import androidx.compose.runtime.mutableStateOf
 import android.content.Context
 import android.view.Surface
 import java.io.File
@@ -19,7 +20,6 @@ object WaylandBridge {
     /** Buffer path the running server was started with, or null when stopped. */
     private var activeBufferMode: String? = null
     
-    /** True when the compositor is running. Observed by activeBufferMode. */
     /** True when the compositor is running. Observed by Compose directly. */
     var isRunning by mutableStateOf(false)
         private set
@@ -57,8 +57,8 @@ object WaylandBridge {
         if (started) {
             lastSurface?.takeIf { it.isValid }?.let { nativeAttachSurface(it) }
         }
+        isRunning = started
         return started
-        isRunning = true
     }
 
     @JvmStatic
@@ -70,7 +70,6 @@ object WaylandBridge {
     }
 
     fun restart(context: Context) {
-        if (!isAvailable) return
 
         runCatching {  
             nativeStop()  
