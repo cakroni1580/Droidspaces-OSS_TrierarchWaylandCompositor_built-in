@@ -199,7 +199,7 @@ fun SettingsScreen(
                 if (Constants.isArm64) {
                 GroupDivider()
 
-                val isWaylandRunning = WaylandManager.isRunning
+                val isWaylandRunning = WaylandBridge.isRunning
 
                 SwitchItem(
                     icon = Icons.Default.DesktopWindows,
