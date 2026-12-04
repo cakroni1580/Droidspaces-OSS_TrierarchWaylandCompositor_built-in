@@ -122,8 +122,6 @@ target_include_directories(wayland-compositor PRIVATE
     ${COMPOSITOR_SRC}
     ${PROTOCOL_DIR}
     ${WAYLAND_INCLUDE}
-    "${CMAKE_CURRENT_SOURCE_DIR}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../dmabuf-device-report/include"
 )
 
 # ---------------------------------------------------------------------------
