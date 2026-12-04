@@ -66,7 +66,7 @@ set_target_properties(ffi PROPERTIES
         "${JNILIBS_DIR}/libffi.so"
 )
 
-add_library(ffi SHARED IMPORTED)
+add_library(trierarch-wayland-host SHARED IMPORTED)
 
 set_target_properties(trierarch-wayland-host PROPERTIES
     IMPORTED_LOCATION
