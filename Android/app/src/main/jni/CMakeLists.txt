@@ -28,12 +28,12 @@ set(TRIERARCH_ROOT
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../third_party/trierarch/wayland-host"
 )
 
-set(COMPOSITOR_SRC
-    "${TRIERARCH_ROOT}/src"
+set(PROTOCOL_DIR
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../third_party/wayland-scanner/src/protocol"
 )
 
-set(PROTOCOL_DIR
-    "${TRIERARCH_ROOT}/protocol/generated"
+set(COMPOSITOR_SRC
+    "${TRIERARCH_ROOT}/src"
 )
 
 set(WAYLAND_INSTALL
