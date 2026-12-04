@@ -8,11 +8,11 @@ import android.view.KeyEvent
 import android.os.SystemClock
 import android.graphics.PixelFormat
 import android.util.Log
-import app.trierarch.input.PointerInputRouter
-import app.trierarch.input.PointerMode
-import app.trierarch.input.PhysicalKeyEvent
-import app.trierarch.input.PhysicalKeyboardRouter
-import app.trierarch.input.AndroidImeController
+import com.droidspaces.app.input.PointerInputRouter
+import com.droidspaces.app.input.PointerMode
+import com.droidspaces.app.input.PhysicalKeyEvent
+import com.droidspaces.app.input.PhysicalKeyboardRouter
+import com.droidspaces.app.input.AndroidImeController
 
 /** Full-screen, display-only target for the first Wayland milestone. */
 class WaylandSurfaceView(
