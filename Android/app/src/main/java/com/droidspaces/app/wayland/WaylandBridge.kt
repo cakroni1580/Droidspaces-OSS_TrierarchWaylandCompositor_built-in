@@ -18,6 +18,11 @@ object WaylandBridge {
 
     /** Buffer path the running server was started with, or null when stopped. */
     private var activeBufferMode: String? = null
+    
+    /** True when the compositor is running. Observed by activeBufferMode. */
+    /** True when the compositor is running. Observed by Compose directly. */
+    var isRunning by mutableStateOf(false)
+        private set
 
     /**
      * Last Android Surface handed to the host.
@@ -53,12 +58,28 @@ object WaylandBridge {
             lastSurface?.takeIf { it.isValid }?.let { nativeAttachSurface(it) }
         }
         return started
+        isRunning = true
     }
 
     @JvmStatic
     fun stop() {
+        if (!isRunning) return
         nativeStop()
         activeBufferMode = null
+        isRunning = false
+    }
+
+    fun restart(context: Context) {
+        if (!isAvailable) return
+
+        runCatching {  
+            nativeStop()  
+        }  
+  
+        isRunning = false
+
+        nativeStart()
+        isRunning = true
     }
 
     @JvmStatic
