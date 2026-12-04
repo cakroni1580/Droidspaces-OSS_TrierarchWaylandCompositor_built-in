@@ -36,50 +36,140 @@ object WaylandBridge {
     private var lastSurface: Surface? = null
 
     @JvmStatic
-    fun start(context: Context, bufferMode: String, desktopScalePercent: Int): Boolean {
-        val runtime = File(context.filesDir, "wayland/runtime")
-        check(runtime.isDirectory || runtime.mkdirs()) { "Unable to create Wayland runtime directory" }
-        val mode = if (bufferMode == BUFFER_SHM) BUFFER_SHM else BUFFER_DMABUF
-        // The server owns the linux-dmabuf global for its whole lifetime and
-        // cannot switch buffer paths without disconnecting every client.
-        // Refuse a conflicting session instead of silently tearing down the
-        // display of one that is already running; closing the last Wayland
-        // session stops the host, so switching modes afterwards works.
-        if (activeBufferMode != null && activeBufferMode != mode) {
-            android.util.Log.w(
-                "TrierarchWayland",
-                "refusing to start Wayland host: running buffer mode $activeBufferMode, requested $mode",
-            )
-            return false
-        }
-        val started = nativeStart(runtime.absolutePath, mode, desktopScalePercent)
-        activeBufferMode = if (started) mode else null
-        if (started) {
-            lastSurface?.takeIf { it.isValid }?.let { nativeAttachSurface(it) }
-        }
-        isRunning = started
-        return started
-    }
+    // Context note:
+    // Wayland compositor lifecycle terpisah dari Android Surface lifecycle.
+    // Activity background / SurfaceDestroyed tidak boleh memanggil nativeStop().
 
-    @JvmStatic
-    fun stop() {
-        if (!isRunning) return
-        nativeStop()
-        activeBufferMode = null
-        isRunning = false
-    }
+    fun start(
+        context: Context,
+        bufferMode: String,
+        desktopScalePercent: Int
+    ) {
+       if (!isAvailable) return
 
-    fun restart(context: Context) {
+       // Idempotent: jangan membuat compositor kedua.
+       if (isRunning) {
+           lastSurface?.takeIf { it.isValid }?.let {
+               nativeAttachSurface(it)
+           }
+           return
+       }
 
-        runCatching {  
-            nativeStop()  
-        }  
-  
-        isRunning = false
+       val runtime = File(context.filesDir, "wayland/runtime").apply {
+           mkdirs()
+       }.absolutePath
 
-        nativeStart()
-        isRunning = true
-    }
+       val mode = when (bufferMode.lowercase()) {
+           BUFFER_DMABUF -> BUFFER_DMABUF
+           else -> BUFFER_SHM
+       }
+
+       nativeStart(runtime, mode, desktopScalePercent)
+
+       activeBufferMode = mode
+       isRunning = true
+
+       // Surface dapat sudah tersedia sebelum compositor dimulai.
+       lastSurface?.takeIf { it.isValid }?.let {
+           nativeAttachSurface(it)
+       }
+   }
+
+   /**
+    * Memasang atau mengganti renderer.
+    *
+    * Tidak membuat ulang compositor dan tidak menghentikan dispatcher.
+    */
+   fun attachSurface(surface: Surface) {
+       if (!surface.isValid) return
+
+       lastSurface = surface
+
+       if (isRunning) {
+           nativeAttachSurface(surface)
+       }
+   }
+
+   /**
+    * Melepas renderer ketika SurfaceDestroyed.
+    *
+    * Penting:
+    * - Kirim null ke native agar renderer dan ANativeWindow dilepas.
+    * - Jangan panggil nativeStop().
+    * - Jangan menghentikan dispatcher.
+    * - Jangan detach Surface baru akibat callback Surface lama.
+    */
+   fun detachSurface(surface: Surface) {
+       if (lastSurface !== surface) return
+
+       if (isRunning) {
+           nativeAttachSurface(null)
+       }
+
+       lastSurface = null
+   }
+
+   /**
+    * Memastikan compositor aktif dan Surface terpasang kembali.
+    *
+    * Ini bukan full restart. Tidak memutus koneksi Wayland clients.
+    */
+   fun restart(
+       context: Context,
+       bufferMode: String,
+       desktopScalePercent: Int
+   ) {
+       if (!isAvailable) return
+
+       if (!isRunning) {
+           start(context, bufferMode, desktopScalePercent)
+           return
+       }
+
+       lastSurface?.takeIf { it.isValid }?.let {
+           nativeAttachSurface(it)
+       }
+   }
+
+   /**
+    * Full shutdown.
+    *
+    * Hanya untuk penghentian compositor secara eksplisit,
+    * bukan untuk Activity.onPause(), onStop(), atau SurfaceDestroyed.
+    */
+   fun stop() {
+       if (!isRunning) return
+
+       nativeStop()
+
+       isRunning = false
+       activeBufferMode = null
+   }
+
+   /**
+    * Pastikan compositor aktif tanpa menghancurkan sesi yang berjalan.
+    */
+   fun ensureStarted(
+       context: Context,
+       bufferMode: String,
+       desktopScalePercent: Int
+   ) {
+       if (!isRunning) {
+           start(context, bufferMode, desktopScalePercent)
+       }
+   }
+
+   /**
+    * Nama lama dipertahankan agar pemanggil lama tidak perlu langsung diubah.
+    * Tidak melakukan nativeStop() + nativeStart().
+    */
+   fun ensureRestarted(
+       context: Context,
+       bufferMode: String,
+       desktopScalePercent: Int
+   ) {
+       restart(context, bufferMode, desktopScalePercent)
+   }
 
     @JvmStatic
     fun attachSurface(surface: Surface) {
@@ -160,7 +250,7 @@ object WaylandBridge {
         desktopScalePercent: Int,
     ): Boolean
     private external fun nativeStop()
-    private external fun nativeAttachSurface(surface: Surface)
+    private external fun nativeAttachSurface(surface: Surface?)
     private external fun nativeSetOutputSize(width: Int, height: Int)
     private external fun nativeMovePointerAbsolute(x: Float, y: Float, timeMillis: Int)
     private external fun nativeMovePointerRelative(deltaX: Float, deltaY: Float, timeMillis: Int)
