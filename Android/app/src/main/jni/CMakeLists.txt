@@ -74,6 +74,7 @@ add_library(wayland-compositor SHARED
 
     # Droidspaces JNI bridge
     #ds_wayland_bridge.c
+    jni_bridge.c
 
     # Trierarch compositor core
     ${COMPOSITOR_SRC}/compositor.c
