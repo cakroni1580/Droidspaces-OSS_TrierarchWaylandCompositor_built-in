@@ -32,16 +32,12 @@ set(PROTOCOL_DIR
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../third_party/wayland-scanner/src/protocol"
 )
 
+set(WAYLAND_INCLUDE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../third_party/wayland-scanner/src/include"
+)
+
 set(COMPOSITOR_SRC
     "${TRIERARCH_ROOT}/src"
-)
-
-set(WAYLAND_INSTALL
-    "${TRIERARCH_ROOT}/build/wayland-install"
-)
-
-set(WAYLAND_INCLUDE
-    "${WAYLAND_INSTALL}/include"
 )
 
 set(JNILIBS_DIR
