@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.ui.viewinterop.AndroidView
 import com.droidspaces.app.wayland.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
@@ -233,11 +234,16 @@ fun WaylandScreen(onNavigateBack: () -> Unit) {
                 .imePadding()
         ) {
 
-            WaylandDisplayView(
+            AndroidView(
+                factory = { context ->
+                    WaylandSurfaceView(context)
+                },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                onViewReady = { waylandLayout = it }
+                update = { surfaceView ->
+                    // WaylandSurfaceView remains the native display endpoint.
+                }
             )
 
 
