@@ -1,109 +1,155 @@
+
 # Droidspaces - Wayland compositor CMake build
 #
-# Builds libwayland-compositor.so from the trierarch compositor sources
-# (via git submodule) plus our own JNI bridge (ds_wayland_bridge.c).
+# Builds libwayland-compositor.so from trierarch-packages compositor
+# sources plus the Droidspaces JNI bridge.
 #
-# renderer.c and jni_bridge.c are intentionally excluded:
-#   - renderer.c  requires ANativeWindow + EGL surface (we run headless)
-#   - jni_bridge.c exports symbols under the app.trierarch package namespace
+# Source layout:
+#   third_party/trierarch/
+#     src/
+#     protocol/generated/
+#     build/wayland-install/include/
 #
-# Prebuilt dependencies (arm64-v8a only):
-#   ../jniLibs/arm64-v8a/libwayland-server.so
-#   ../jniLibs/arm64-v8a/libffi.so
+# Prebuilt dependencies:
+#   ../jniLibs/${ANDROID_ABI}/libwayland-server.so
+#   ../jniLibs/${ANDROID_ABI}/libffi.so
 #
-# Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
+# Copyright (C) 2026 ravindu644
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 cmake_minimum_required(VERSION 3.22.1)
 project(droidspaces-wayland C)
 
 # ---------------------------------------------------------------------------
-# Paths into the submodule
+# Paths
 # ---------------------------------------------------------------------------
-set(TRIERARCH_ROOT
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../third_party/trierarch/trierarch-wayland")
 
-set(COMPOSITOR_SRC  "${TRIERARCH_ROOT}/src")
-set(PROTOCOL_SRC    "${TRIERARCH_ROOT}/protocol")
-set(WAYLAND_INCLUDE "${TRIERARCH_ROOT}/libs/include")
-set(JNILIBS_DIR     "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}")
+set(TRIERARCH_ROOT
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../third_party/trierarch"
+)
+
+set(COMPOSITOR_SRC
+    "${TRIERARCH_ROOT}/src"
+)
+
+set(PROTOCOL_DIR
+    "${TRIERARCH_ROOT}/protocol/generated"
+)
+
+set(WAYLAND_INSTALL
+    "${TRIERARCH_ROOT}/build/wayland-install"
+)
+
+set(WAYLAND_INCLUDE
+    "${WAYLAND_INSTALL}/include"
+)
+
+set(JNILIBS_DIR
+    "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}"
+)
 
 # ---------------------------------------------------------------------------
 # Prebuilt shared libraries
 # ---------------------------------------------------------------------------
+
 add_library(wayland-server SHARED IMPORTED)
+
 set_target_properties(wayland-server PROPERTIES
-    IMPORTED_LOCATION "${JNILIBS_DIR}/libwayland-server.so")
+    IMPORTED_LOCATION
+        "${JNILIBS_DIR}/libwayland-server.so"
+)
 
 add_library(ffi SHARED IMPORTED)
+
 set_target_properties(ffi PROPERTIES
-    IMPORTED_LOCATION "${JNILIBS_DIR}/libffi.so")
+    IMPORTED_LOCATION
+        "${JNILIBS_DIR}/libffi.so"
+)
 
 # ---------------------------------------------------------------------------
-# libwayland-compositor
+# Compositor library
 # ---------------------------------------------------------------------------
+
 add_library(wayland-compositor SHARED
 
-    # Our JNI bridge (com.droidspaces.app.wayland.WaylandManager + WaylandSurface)
+    # Droidspaces JNI bridge
     ds_wayland_bridge.c
 
-    # Compositor core — identical set to Android.mk, minus jni_bridge.c
-    # renderer.c is included here because WaylandSurface uses EGL rendering
-    #ime_keyboard.c
-    ${COMPOSITOR_SRC}/keyboard_input.c
+    # Trierarch compositor core
     ${COMPOSITOR_SRC}/compositor.c
-    ${COMPOSITOR_SRC}/renderer.c
-    ${COMPOSITOR_SRC}/buffer.c
-    ${COMPOSITOR_SRC}/linux_dmabuf.c
-    ${COMPOSITOR_SRC}/surface.c
-    ${COMPOSITOR_SRC}/subcompositor.c
-    ${COMPOSITOR_SRC}/android_wlegl.c
-    ${COMPOSITOR_SRC}/xdg_shell.c
+    ${COMPOSITOR_SRC}/dmabuf_feedback_device.c
+    ${COMPOSITOR_SRC}/dmabuf_feedback_path.c
     ${COMPOSITOR_SRC}/output.c
     ${COMPOSITOR_SRC}/seat.c
-    ${COMPOSITOR_SRC}/pointer_input.c
-    ${COMPOSITOR_SRC}/data_device.c
+    ${COMPOSITOR_SRC}/keycode_map.c
+    ${COMPOSITOR_SRC}/pointer_constraints.c
+    ${COMPOSITOR_SRC}/presentation.c
+    ${COMPOSITOR_SRC}/buffer_shm.c
+    ${COMPOSITOR_SRC}/linux_dmabuf.c
+    ${COMPOSITOR_SRC}/egl_buffer.c
+    ${COMPOSITOR_SRC}/renderer.c
     ${COMPOSITOR_SRC}/single_pixel_buffer.c
     ${COMPOSITOR_SRC}/viewporter.c
-    ${COMPOSITOR_SRC}/xdg_decoration.c
+    ${COMPOSITOR_SRC}/surface.c
+    ${COMPOSITOR_SRC}/subcompositor.c
+    ${COMPOSITOR_SRC}/xdg_shell.c
     ${COMPOSITOR_SRC}/xdg_output.c
-    ${COMPOSITOR_SRC}/fractional_scale.c
-    ${COMPOSITOR_SRC}/pointer_constraints.c
-    ${COMPOSITOR_SRC}/relative_pointer.c
-    ${COMPOSITOR_SRC}/presentation.c
-    ${COMPOSITOR_SRC}/keycode_map.c
+    ${COMPOSITOR_SRC}/xdg_decoration.c
+    ${COMPOSITOR_SRC}/layer_shell.c
+    ${COMPOSITOR_SRC}/explicit_sync.c
 
-    # Generated protocol stubs — exact set from Android.mk
-    ${PROTOCOL_SRC}/xdg-shell-server-protocol.c
-    ${PROTOCOL_SRC}/single-pixel-buffer-v1-server-protocol.c
-    ${PROTOCOL_SRC}/viewporter-server-protocol.c
-    ${PROTOCOL_SRC}/xdg-decoration-unstable-v1-server-protocol.c
-    ${PROTOCOL_SRC}/xdg-output-unstable-v1-server-protocol.c
-    ${PROTOCOL_SRC}/fractional-scale-v1-server-protocol.c
-    ${PROTOCOL_SRC}/pointer-constraints-unstable-v1-server-protocol.c
-    ${PROTOCOL_SRC}/relative-pointer-unstable-v1-server-protocol.c
-    ${PROTOCOL_SRC}/presentation-time-server-protocol.c
-    ${PROTOCOL_SRC}/linux-dmabuf-v1-server-protocol.c
-    ${PROTOCOL_SRC}/android-wlegl-server-protocol.c
-    ${PROTOCOL_SRC}/input-method-unstable-v1-server-protocol.c
-    ${PROTOCOL_SRC}/text-input-unstable-v3-server-protocol.c
+    # Scanout and Vulkan integration
+    ${COMPOSITOR_SRC}/tvg_scanout.c
+    ${COMPOSITOR_SRC}/vulkan_presenter.c
+
+    # Generated protocol implementations
+    ${PROTOCOL_DIR}/xdg-shell-protocol.c
+    ${PROTOCOL_DIR}/linux-dmabuf-v1-protocol.c
+    ${PROTOCOL_DIR}/single-pixel-buffer-v1-protocol.c
+    ${PROTOCOL_DIR}/viewporter-protocol.c
+    ${PROTOCOL_DIR}/pointer-constraints-protocol.c
+    ${PROTOCOL_DIR}/presentation-time-protocol.c
+    ${PROTOCOL_DIR}/xdg-output-unstable-v1-protocol.c
+    ${PROTOCOL_DIR}/xdg-decoration-unstable-v1-protocol.c
+    ${PROTOCOL_DIR}/fractional-scale-v1-protocol.c
+    ${PROTOCOL_DIR}/relative-pointer-unstable-v1-protocol.c
+    ${PROTOCOL_DIR}/android-wlegl-protocol.c
+    ${PROTOCOL_DIR}/wlr-layer-shell-unstable-v1-protocol.c
+    ${PROTOCOL_DIR}/linux-explicit-synchronization-unstable-v1-protocol.c
 )
+
+# ---------------------------------------------------------------------------
+# Include directories
+# ---------------------------------------------------------------------------
 
 target_include_directories(wayland-compositor PRIVATE
     ${COMPOSITOR_SRC}
-    ${PROTOCOL_SRC}
+    ${PROTOCOL_DIR}
     ${WAYLAND_INCLUDE}
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../dmabuf-device-report/include"
 )
 
-# memfd_create syscall numbers for every ABI we might encounter.
-# aarch64 (279) and arm (385) are already defined in linux_dmabuf.c;
-# x86_64 and x86 fall through to the #else / ENOSYS path without these.
+# ---------------------------------------------------------------------------
+# Compile definitions
+# ---------------------------------------------------------------------------
+
 target_compile_definitions(wayland-compositor PRIVATE
     $<$<STREQUAL:${ANDROID_ABI},x86_64>:SYS_memfd_create=319>
     $<$<STREQUAL:${ANDROID_ABI},x86>:SYS_memfd_create=356>
 )
 
-target_link_libraries(wayland-compositor
+target_compile_options(wayland-compositor PRIVATE
+    -DANDROID
+    -std=gnu11
+    -fPIC
+)
+
+# ---------------------------------------------------------------------------
+# Link dependencies
+# ---------------------------------------------------------------------------
+
+target_link_libraries(wayland-compositor PRIVATE
     wayland-server
     ffi
     EGL
