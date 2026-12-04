@@ -25,7 +25,7 @@ project(droidspaces-wayland C)
 # ---------------------------------------------------------------------------
 
 set(TRIERARCH_ROOT
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../third_party/trierarch/wayland-host"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../third_party/trierarch"
 )
 
 set(PROTOCOL_DIR
@@ -36,8 +36,12 @@ set(WAYLAND_INCLUDE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../third_party/wayland-scanner/src/include"
 )
 
+set(DMABUF_REPORT_INCLUDE
+    "${TRIERARCH_ROOT}/dmabuf-device-report/include"
+)
+
 set(COMPOSITOR_SRC
-    "${TRIERARCH_ROOT}/src"
+    "${TRIERARCH_ROOT}/wayland-host/src"
 )
 
 set(JNILIBS_DIR
@@ -122,6 +126,7 @@ target_include_directories(wayland-compositor PRIVATE
     ${COMPOSITOR_SRC}
     ${PROTOCOL_DIR}
     ${WAYLAND_INCLUDE}
+    ${DMABUF_REPORT_INCLUDE}
 )
 
 # ---------------------------------------------------------------------------
