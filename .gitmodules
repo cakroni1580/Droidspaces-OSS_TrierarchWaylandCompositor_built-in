@@ -1,3 +1,7 @@
 [submodule "third_party/trierarch"]
 	path = third_party/trierarch
 	url = https://github.com/cakroni1580/trierarch-packages
+
+[submodule "third_party/wayland-scanner"]
+    path = third_party/wayland-scanner
+    url = https://github.com/cakroni1580/wayland-scanner
