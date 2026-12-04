@@ -38,7 +38,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.sp
 import com.droidspaces.app.util.Constants
-import com.droidspaces.app.wayland.WaylandManager
+import com.droidspaces.app.wayland.WaylandBridge
 
 /**
  * Control Panel screen - shows system stats and running containers.
@@ -152,7 +152,7 @@ fun ControlPanelScreen(
                             }
                         }
                         // Wayland display card — shown on arm64 when compositor is running
-                        if (Constants.isArm64 && WaylandManager.isRunning) {
+                        if (Constants.isArm64 && WaylandBridge.isRunning) {
                             WaylandDisplayCard(onClick = onNavigateToWaylandDisplay)
                         }
                     }
