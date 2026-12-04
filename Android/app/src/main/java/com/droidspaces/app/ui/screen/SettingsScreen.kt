@@ -54,7 +54,7 @@ import com.droidspaces.app.ui.viewmodel.AppStateViewModel
 import com.droidspaces.app.util.PreferencesManager
 import com.droidspaces.app.util.LocaleHelper
 import com.droidspaces.app.util.Constants
-import com.droidspaces.app.wayland.WaylandManager
+import com.droidspaces.app.wayland.WaylandBridge
 import com.droidspaces.app.util.ContributorManager
 import android.graphics.BitmapFactory
 import android.util.Base64
@@ -217,9 +217,9 @@ fun SettingsScreen(
                         prefsManager.isWaylandCompositorEnabled = checked
 
                              if (checked) {
-                                 WaylandManager.start(context)
+                                 WaylandBridge.start(context)
                              } else {
-                                 WaylandManager.stop(context)
+                                 WaylandBridge.stop(context)
                              }
                         }
                     )
