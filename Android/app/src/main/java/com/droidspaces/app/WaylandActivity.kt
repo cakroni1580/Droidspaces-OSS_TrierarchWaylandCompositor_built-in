@@ -10,6 +10,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.droidspaces.app.wayland.FloatingActionMenuView
 import com.droidspaces.app.wayland.FloatingMenuAction
 import com.droidspaces.app.wayland.WaylandSurfaceView
@@ -48,12 +50,14 @@ class WaylandActivity : ComponentActivity() {
                         // Host khusus untuk Wayland dan floating overlay.
                         FrameLayout(context).apply {
 
-                        // Layer 1: Wayland renderer.
+                        // Layer 1: Wayland renderer sekaligus pemilik InputConnection Android IME.
+                        val waylandSurface = WaylandSurfaceView(context)
+
                         addView(
-                            WaylandSurfaceView(context),
+                        waylandSurface,
                             FrameLayout.LayoutParams(
-                                 ViewGroup.LayoutParams.MATCH_PARENT,
-                                 ViewGroup.LayoutParams.MATCH_PARENT
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
                             )
                         )
 
@@ -68,23 +72,48 @@ class WaylandActivity : ComponentActivity() {
 
                         floatingMenu.setActions(
                             listOf(
+                                // Membuka Android IME melalui InputConnection WaylandSurfaceView.
                                 FloatingMenuAction(
+                                    id = "keyboard",
+                                    icon = R.drawable.ic_floating_action_keyboard,
+                                    contentDescription = "Show keyboard",
+                                    onClick = {
+                                        waylandSurface.requestFocus()
+                                        waylandSurface.showAndroidKeyboard()
+                                    }
+                                 ),
+
+                                 FloatingMenuAction(
                                      id = "exit",
                                      icon = android.R.drawable.ic_menu_close_clear_cancel,
                                      contentDescription = "Close Wayland",
                                      onClick = { finish() }
-                                )
-                             )
-                          )
+                                 )
+                              )
+                           )
 
                            // Full-size container, not a full-size floating button.
                            addView(
-                                floatingMenu,
-                                   FrameLayout.LayoutParams(
-                                       ViewGroup.LayoutParams.MATCH_PARENT,
-                                       ViewGroup.LayoutParams.MATCH_PARENT
-                                   )
-                                )
+                              floatingMenu,
+                              FrameLayout.LayoutParams(
+                                  ViewGroup.LayoutParams.MATCH_PARENT,
+                                  ViewGroup.LayoutParams.MATCH_PARENT
+                             )
+                          )
+
+                          // Teruskan tinggi IME ke floating menu agar orb dan satellite
+                          // menghitung ulang area geraknya ketika keyboard tampil atau tersembunyi.
+                          ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
+                              val imeBottom = insets.getInsets(
+                              WindowInsetsCompat.Type.ime()
+                              ).bottom
+
+                              floatingMenu.setImeBottomInset(imeBottom)
+
+                              insets
+                          }
+
+                           ViewCompat.requestApplyInsets(this)
                             }
                         }
                     )
