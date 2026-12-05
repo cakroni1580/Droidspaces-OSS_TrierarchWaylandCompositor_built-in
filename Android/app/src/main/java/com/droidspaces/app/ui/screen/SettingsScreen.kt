@@ -215,17 +215,18 @@ fun SettingsScreen(
                     isWaylandEnabled = checked
                     prefsManager.isWaylandCompositorEnabled = checked
 
-                if (checked) {
-                    WaylandBridge.start(
-                        context,
-                        WaylandBridge.BUFFER_DMABUF,
-                        100
+                   if (checked) {
+                       WaylandBridge.start(
+                           context,
+                           WaylandBridge.BUFFER_DMABUF,
+                           100
+                      )
+                   } else {
+                           WaylandBridge.stop()
+                          }
+                      }
                    )
-                } else {
-                        WaylandBridge.stop()
-                       }
-                   }
-                )
+                }
 
                 GroupDivider()
 
