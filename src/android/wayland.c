@@ -99,14 +99,14 @@ int ds_setup_wayland_socket(void) {
    * Use absolute path "/run/wayland/wayland-1" */
   setenv("QT_QPA_PLATFORM", "wayland", 1);
   setenv("XDG_SESSION_TYPE", "wayland", 1);
-  setenv("WAYLAND_DISPLAY", "/run/wayland/wayland-1", 1);
+  setenv("WAYLAND_DISPLAY", "/run/wayland/wayland-trierarch", 1);
   setenv("KWIN_COMPOSE", "Q", 1);
   setenv("KWIN_OPENGL_INTERFACE", "egl", 1);
   setenv("LIBGL_ALWAYS_SOFTWARE", "0", 1);
   setenv("WLR_BACKENDS", "wayland", 1);
   setenv("WLR_RENDERER", "pixman", 1);
 
-  ds_log("[Wayland] WAYLAND_DISPLAY=/run/wayland/wayland-1");
+  ds_log("[Wayland] WAYLAND_DISPLAY=/run/wayland/wayland-trierarch");
 
   return 0;
 }
