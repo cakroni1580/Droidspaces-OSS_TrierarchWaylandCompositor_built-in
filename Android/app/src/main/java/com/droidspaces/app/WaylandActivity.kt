@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
-import com.droidspaces.app.ui.screen.WaylandScreen
+import com.droidspaces.app.ui.wayland.WaylandSurfaceView
 import com.droidspaces.app.ui.theme.DroidspacesTheme
 import com.droidspaces.app.ui.theme.rememberThemeState
 
@@ -36,7 +36,7 @@ class WaylandActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    WaylandScreen(
+                    WaylandSurfaceView(
                         onNavigateBack = { finish() }
                     )
                 }
