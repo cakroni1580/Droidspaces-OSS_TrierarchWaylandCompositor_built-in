@@ -8,6 +8,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import com.droidspaces.app.wayland.FloatingActionMenuView
+import com.droidspaces.app.wayland.FloatingMenuAction
 import com.droidspaces.app.wayland.WaylandSurfaceView
 import com.droidspaces.app.ui.theme.DroidspacesTheme
 import com.droidspaces.app.ui.theme.rememberThemeState
