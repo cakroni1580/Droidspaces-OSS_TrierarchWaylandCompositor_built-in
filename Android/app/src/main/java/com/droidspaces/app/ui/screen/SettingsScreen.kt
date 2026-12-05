@@ -202,32 +202,30 @@ fun SettingsScreen(
                 val isWaylandRunning = WaylandBridge.isRunning
 
                 SwitchItem(
-                    icon = Icons.Default.DesktopWindows,
-                    title = context.getString(R.string.wayland_compositor),
-                    summary = if (isWaylandRunning) {
-                        WaylandManager.hostSocketPath(context)
-                    } else {
-                        context.getString(R.string.wayland_compositor_stopped)
-                    },
-                    checked = isWaylandEnabled,
-                    enabled = isRootAvailable,
-                    onCheckedChange = { checked ->
-                        // Update desired state immediately so Compose reflects the switch.
-                        isWaylandEnabled = checked
-                        prefsManager.isWaylandCompositorEnabled = checked
+                  icon = Icons.Default.DesktopWindows,
+                  title = context.getString(R.string.wayland_compositor),
+                  summary = if (isWaylandRunning) {
+                      "Wayland compositor is running"
+                  } else {
+                      context.getString(R.string.wayland_compositor_stopped)
+                },
+                checked = isWaylandEnabled,
+                enabled = isRootAvailable,
+                onCheckedChange = { checked ->
+                    isWaylandEnabled = checked
+                    prefsManager.isWaylandCompositorEnabled = checked
 
-                             if (checked) {
-                                 WaylandBridge.start(
-                                     context,
-                                     WaylandBridge.BUFFER_DMABUF,
-                                     100
-                                 )
-                             } else {
-                                 WaylandBridge.stop()
-                             }
-                        }
-                    )
-                }
+                if (checked) {
+                    WaylandBridge.start(
+                        context,
+                        WaylandBridge.BUFFER_DMABUF,
+                        100
+                   )
+                } else {
+                        WaylandBridge.stop()
+                       }
+                   }
+                )
 
                 GroupDivider()
 
