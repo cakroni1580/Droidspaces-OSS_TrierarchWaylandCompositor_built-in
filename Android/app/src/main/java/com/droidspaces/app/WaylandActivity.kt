@@ -75,7 +75,7 @@ class WaylandActivity : ComponentActivity() {
                                 // Membuka Android IME melalui InputConnection WaylandSurfaceView.
                                 FloatingMenuAction(
                                     id = "keyboard",
-                                    icon = R.drawable.ic_floating_action_keyboard,
+                                    icon = android.R.drawable.ic_dialog_dialer,
                                     contentDescription = "Show keyboard",
                                     onClick = {
                                         waylandSurface.requestFocus()
