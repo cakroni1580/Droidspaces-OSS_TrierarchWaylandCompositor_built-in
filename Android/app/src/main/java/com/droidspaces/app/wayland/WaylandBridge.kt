@@ -17,6 +17,7 @@ object WaylandBridge {
         System.loadLibrary("wayland-server")
         System.loadLibrary("ffi")
         System.loadLibrary("trierarch-wayland-host")
+        System.loadLibrary("wayland-compositor")
     }
 
     /** Buffer path the running server was started with, or null when stopped. */
