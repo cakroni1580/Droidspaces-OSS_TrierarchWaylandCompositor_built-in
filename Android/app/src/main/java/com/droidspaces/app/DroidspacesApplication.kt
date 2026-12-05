@@ -33,7 +33,7 @@ class DroidspacesApplication : Application() {
             val started = WaylandBridge.start(
                 context = this,
                 bufferMode = WaylandBridge.BUFFER_DMABUF,
-                desktopScalePercent = 200,
+                desktopScalePercent = 100,
             )
 
             if (!started) {
