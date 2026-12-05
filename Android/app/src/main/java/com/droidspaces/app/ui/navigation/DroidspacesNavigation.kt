@@ -48,6 +48,7 @@ import com.droidspaces.app.ui.viewmodel.ContainerViewModel
 import com.droidspaces.app.WaylandActivity
 import com.droidspaces.app.wayland.WaylandSurfaceView
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.foundation.layout.fillMaxSize
 import com.droidspaces.app.util.ContainerManager
 import com.droidspaces.app.util.FilePickerUtils
 import com.droidspaces.app.ui.util.FullScreenLoading
