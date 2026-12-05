@@ -14,6 +14,9 @@ import com.droidspaces.app.input.PhysicalKeyEvent
 import com.droidspaces.app.input.PhysicalKeyboardRouter
 import com.droidspaces.app.input.AndroidImeController
 
+fun WaylandSurfaceView(onNavigateBack: () -> Unit) {
+
+
 /** Full-screen, display-only target for the first Wayland milestone. */
 class WaylandSurfaceView(
     context: Context,
