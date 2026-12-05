@@ -693,7 +693,7 @@ fun DroidspacesNavigation(
             popEnterTransition = defaultEnterTransition,
             popExitTransition = defaultExitTransition,
         ) {
-            com.droidspaces.app.ui.screen.WaylandScreen(
+            com.droidspaces.app.ui.wayland.WaylandSurfaceView(
                 onNavigateBack = { navController.popBackStack() }
             )
         }
