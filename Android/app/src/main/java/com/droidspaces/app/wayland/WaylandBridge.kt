@@ -1,5 +1,6 @@
 package com.droidspaces.app.wayland
 
+import androidx.compose.runtime.mutableStateOf
 import android.content.Context
 import android.view.Surface
 import java.io.File
