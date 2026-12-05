@@ -46,6 +46,8 @@ import com.droidspaces.app.ui.screen.ContainerTerminalScreen
 import com.droidspaces.app.ui.viewmodel.ContainerInstallationViewModel
 import com.droidspaces.app.ui.viewmodel.ContainerViewModel
 import com.droidspaces.app.WaylandActivity
+import com.droidspaces.app.wayland.WaylandSurfaceView
+import androidx.compose.ui.viewinterop.AndroidView
 import com.droidspaces.app.util.ContainerManager
 import com.droidspaces.app.util.FilePickerUtils
 import com.droidspaces.app.ui.util.FullScreenLoading
@@ -693,8 +695,11 @@ fun DroidspacesNavigation(
             popEnterTransition = defaultEnterTransition,
             popExitTransition = defaultExitTransition,
         ) {
-            com.droidspaces.app.ui.wayland.WaylandSurfaceView(
-                onNavigateBack = { navController.popBackStack() }
+            AndroidView(
+                modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+                factory = { context ->
+                    WaylandSurfaceView(context)
+                }
             )
         }
     }
