@@ -70,7 +70,7 @@ class WaylandActivity : ComponentActivity() {
                             listOf(
                                 FloatingMenuAction(
                                      id = "exit",
-                                     icon = R.drawable.ic_floating_action_terminal,
+                                     icon = android.R.drawable.ic_menu_close_clear_cancel,
                                      contentDescription = "Close Wayland",
                                      onClick = { finish() }
                                 )
