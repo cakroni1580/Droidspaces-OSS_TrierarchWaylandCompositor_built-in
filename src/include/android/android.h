@@ -48,7 +48,7 @@
 #define DS_WL_APP_DST  "run/wayland/socket"
 #define DS_WL_SRC_SOCKET DS_WL_APP_SRC "/wayland-trierarch"
 /* Staged under /run/droidspaces - immune to user-runtime-dir@0 overmounts */
-#define DS_WL_CONTAINER_SOCKET  "/run/wayland/wayland-trierarch"
+#define DS_WL_CONTAINER_SOCKET  "run/wayland/wayland-trierarch"
 
 /* android.c */
 void android_optimizations(int enable);
