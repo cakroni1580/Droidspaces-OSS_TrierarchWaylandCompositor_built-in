@@ -42,7 +42,48 @@ class WaylandActivity : ComponentActivity() {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { context ->
-                            WaylandSurfaceView(context)
+
+                        // Host khusus untuk Wayland dan floating overlay.
+                        FrameLayout(context).apply {
+
+                        // Layer 1: Wayland renderer.
+                        addView(
+                            WaylandSurfaceView(context),
+                            FrameLayout.LayoutParams(
+                                 ViewGroup.LayoutParams.MATCH_PARENT,
+                                 ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                        )
+
+                        // Layer 2: Floating action menu.
+                        val floatingMenu = FloatingActionMenuView(
+                            context = context,
+                            preferences = context.getSharedPreferences(
+                                "wayland_floating_menu",
+                                MODE_PRIVATE
+                            )
+                        )
+
+                        floatingMenu.setActions(
+                            listOf(
+                                FloatingMenuAction(
+                                     id = "exit",
+                                     icon = R.drawable.ic_floating_action_terminal,
+                                     contentDescription = "Close Wayland",
+                                     onClick = { finish() }
+                                )
+                             )
+                          )
+
+                           // Full-size container, not a full-size floating button.
+                           addView(
+                                floatingMenu,
+                                   FrameLayout.LayoutParams(
+                                       ViewGroup.LayoutParams.MATCH_PARENT,
+                                       ViewGroup.LayoutParams.MATCH_PARENT
+                                   )
+                                )
+                            }
                         }
                     )
                 }
