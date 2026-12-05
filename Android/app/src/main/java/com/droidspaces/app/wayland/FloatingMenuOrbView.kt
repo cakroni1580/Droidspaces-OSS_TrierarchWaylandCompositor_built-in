@@ -16,7 +16,7 @@ import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.FrameLayout
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.core.content.edit
-import app.trierarch.R
+import com.droidspaces.app.R
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
