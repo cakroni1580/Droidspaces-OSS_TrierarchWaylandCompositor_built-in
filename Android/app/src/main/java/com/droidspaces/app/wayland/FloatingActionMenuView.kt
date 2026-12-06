@@ -47,6 +47,8 @@ class FloatingActionMenuView(
         onPositionChanged = { if (expanded) placeSatellites(animate = false) },
     )
 
+    // Context note: callback untuk aksi tap pada orb utama.
+    private var onKeyboardClick: (() -> Unit)? = null
     private var expanded = false
     private var imeBottomInset = 0
 
@@ -54,6 +56,15 @@ class FloatingActionMenuView(
         clipChildren = false
         clipToPadding = false
         addView(mainOrb)
+        // Context note: dipanggil WaylandActivity untuk memasang aksi keyboard.
+        fun setKeyboardAction(action: (() -> Unit)?) {
+            onKeyboardClick = action
+            visibility = if (action != null || satellites.isNotEmpty()) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
+        }
     }
 
     fun setImeBottomInset(inset: Int) {
@@ -73,7 +84,11 @@ class FloatingActionMenuView(
                 addView(satellite)
             }
         }
-        visibility = if (actions.isEmpty()) View.GONE else View.VISIBLE
+        visibility = if (onKeyboardClick != null || actions.isNotEmpty()) {
+           View.VISIBLE
+        } else {
+           View.GONE
+        }
     }
 
     private fun collapseImmediately() {
@@ -94,6 +109,12 @@ class FloatingActionMenuView(
             mainOrb.refreshPosition()
             if (expanded) placeSatellites(animate = false)
         }
+    }
+
+    // Context note: dipanggil oleh onLongClick pada FloatingMenuOrbView.
+    private fun showMenu() {
+        if (satellites.isEmpty()) return
+        toggle()
     }
 
     private fun toggle() {
