@@ -12,6 +12,8 @@ import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.os.Handler
+import android.os.Looper
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.FrameLayout
 import androidx.appcompat.widget.AppCompatImageView
@@ -34,6 +36,7 @@ class FloatingMenuOrbView(
     context: Context,
     private val preferences: SharedPreferences,
     private val onClick: (() -> Unit)? = null,
+    private val onLongClick: (() -> Unit)? = null,
     private val onDragStarted: (() -> Unit)? = null,
     private val onPositionChanged: (() -> Unit)? = null,
 ) : AppCompatImageView(context) {
@@ -56,6 +59,17 @@ class FloatingMenuOrbView(
     private var startX = 0f
     private var startY = 0f
     private var dragging = false
+    // Context note: Memisahkan long press dari short press dan drag.
+    private val gestureHandler = Handler(Looper.getMainLooper())
+    private val longPressTimeout = ViewConfiguration.getLongPressTimeout().toLong()
+
+    private var longPressTriggered = false
+
+    private val longPressRunnable = Runnable {
+        if (!dragging && isPressed) {
+            longPressTriggered = performLongClick()
+        }
+    }
     private var shellScaleX = 1f
     private var shellScaleY = 1f
     private var shellAnimator: ValueAnimator? = null
@@ -106,49 +120,95 @@ class FloatingMenuOrbView(
         post(::placeFromSavedPosition)
     }
 
+    // BEFORE → AFTER
     override fun onTouchEvent(event: MotionEvent): Boolean = when (event.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
+            gestureHandler.removeCallbacks(longPressRunnable)
+
             downRawX = event.rawX
             downRawY = event.rawY
             startX = x
             startY = y
+
             dragging = false
+            longPressTriggered = false
             jellyDragging = false
+
             lastMotionEventMillis = event.eventTime
             lastMotionRawX = event.rawX
             lastMotionRawY = event.rawY
+
             dragVelocityX = 0f
             dragVelocityY = 0f
+
+            isPressed = true
+
+            // Jadwalkan long press.
+            gestureHandler.postDelayed(longPressRunnable, longPressTimeout)
+
             true
         }
 
         MotionEvent.ACTION_MOVE -> {
             val deltaX = event.rawX - downRawX
             val deltaY = event.rawY - downRawY
-            if (!dragging && (abs(deltaX) > touchSlop || abs(deltaY) > touchSlop)) {
+
+            if (!dragging && !longPressTriggered &&
+                (abs(deltaX) > touchSlop || abs(deltaY) > touchSlop)
+            ) {
+                // Drag membatalkan kandidat long press.
+                gestureHandler.removeCallbacks(longPressRunnable)
+
                 dragging = true
                 onDragStarted?.invoke()
             }
-            if (dragging) moveTo(
-                (startX + deltaX).roundToInt(),
-                (startY + deltaY).roundToInt(),
-            ).also { updateJellyFromMotion(event) }
+
+            if (dragging) {
+                moveTo(
+                    (startX + deltaX).roundToInt(),
+                    (startY + deltaY).roundToInt(),
+                ).also {
+                    updateJellyFromMotion(event)
+                }
+            }
+
             true
         }
 
         MotionEvent.ACTION_UP -> {
-            if (dragging) {
-                persistPosition()
-                settleJelly()
-            } else performClick()
+            gestureHandler.removeCallbacks(longPressRunnable)
+            isPressed = false
+
+            when {
+                dragging -> {
+                    persistPosition()
+                    settleJelly()
+                }
+
+                longPressTriggered -> {
+                    // Long press sudah membuka menu.
+                    // Jangan jalankan keyboard.
+                }
+
+                else -> performClick()
+            }
+
+            dragging = false
+            longPressTriggered = false
             true
         }
 
         MotionEvent.ACTION_CANCEL -> {
+            gestureHandler.removeCallbacks(longPressRunnable)
+            isPressed = false
+
             if (dragging) {
                 persistPosition()
                 settleJelly()
             }
+
+            dragging = false
+            longPressTriggered = false
             true
         }
 
@@ -158,6 +218,11 @@ class FloatingMenuOrbView(
     override fun performClick(): Boolean {
         super.performClick()
         onClick?.invoke()
+        return true
+    }
+
+    override fun performLongClick(): Boolean {
+        onLongClick?.invoke()
         return true
     }
 
@@ -210,6 +275,11 @@ class FloatingMenuOrbView(
     }
 
     override fun onDetachedFromWindow() {
+        gestureHandler.removeCallbacks(longPressRunnable)
+
+        dragging = false
+        longPressTriggered = false
+        isPressed = false
         Choreographer.getInstance().removeFrameCallback(jellyFrameCallback)
         jellyFrameScheduled = false
         jellyLastFrameNanos = 0L
