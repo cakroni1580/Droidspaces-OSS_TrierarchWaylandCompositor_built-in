@@ -17,6 +17,7 @@ import androidx.core.view.WindowInsetsCompat
 import com.droidspaces.app.wayland.FloatingActionMenuView
 import com.droidspaces.app.wayland.FloatingMenuAction
 import com.droidspaces.app.wayland.WaylandSurfaceView
+import com.droidspaces.app.input.PointerMode
 import com.droidspaces.app.ui.theme.DroidspacesTheme
 import com.droidspaces.app.ui.theme.rememberThemeState
 
@@ -80,6 +81,10 @@ class WaylandActivity : ComponentActivity() {
                             )
                         )
 
+                        // Mode awal mengikuti default PointerInputRouter: TOUCHPAD.
+                        var currentPointerMode = PointerMode.TOUCHPAD
+                        waylandSurface.setPointerMode(currentPointerMode)
+
                         floatingMenu.setActions(
                             listOf(
                                 // Membuka Android IME melalui InputConnection WaylandSurfaceView.
@@ -90,6 +95,28 @@ class WaylandActivity : ComponentActivity() {
                                     onClick = {
                                         waylandSurface.requestFocus()
                                         waylandSurface.showAndroidKeyboard()
+                                    }
+                                 ),
+
+                                 // Simulated touchpad: finger menggerakkan cursor.
+                                 FloatingMenuAction(
+                                      id = "touchpad",
+                                      icon = android.R.drawable.ic_menu_compass,
+                                      contentDescription = "Switch to Touchpad",
+                                      onClick = {
+                                          currentPointerMode = PointerMode.TOUCHPAD
+                                          waylandSurface.setPointerMode(currentPointerMode)
+                                     }
+                                ),
+
+                                // Direct touchscreen.
+                                FloatingMenuAction(
+                                    id = "touchscreen",
+                                    icon = android.R.drawable.ic_menu_view,
+                                    contentDescription = "Switch to Touchscreen",
+                                    onClick = {
+                                        currentPointerMode = PointerMode.TOUCHSCREEN
+                                        waylandSurface.setPointerMode(currentPointerMode)
                                     }
                                  ),
 
