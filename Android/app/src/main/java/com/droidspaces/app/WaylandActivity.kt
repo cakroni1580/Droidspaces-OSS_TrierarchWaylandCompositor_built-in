@@ -85,18 +85,14 @@ class WaylandActivity : ComponentActivity() {
                         var currentPointerMode = PointerMode.TOUCHPAD
                         waylandSurface.setPointerMode(currentPointerMode)
 
+                        // SHORT PRESS: Keyboard.
+                        floatingMenu.setKeyboardAction {
+                            waylandSurface.requestFocus()
+                            waylandSurface.showAndroidKeyboard()
+                        }
+
                         floatingMenu.setActions(
                             listOf(
-                                // Membuka Android IME melalui InputConnection WaylandSurfaceView.
-                                FloatingMenuAction(
-                                    id = "keyboard",
-                                    icon = android.R.drawable.ic_dialog_dialer,
-                                    contentDescription = "Show keyboard",
-                                    onClick = {
-                                        waylandSurface.requestFocus()
-                                        waylandSurface.showAndroidKeyboard()
-                                    }
-                                 ),
 
                                  // Simulated touchpad: finger menggerakkan cursor.
                                  FloatingMenuAction(
