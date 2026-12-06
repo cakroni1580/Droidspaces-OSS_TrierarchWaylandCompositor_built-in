@@ -36,7 +36,13 @@ class FloatingActionMenuView(
     private val mainOrb = FloatingMenuOrbView(
         context = context,
         preferences = preferences,
-        onClick = ::toggle,
+        // Short press: Android keyboard.
+        onClick = {
+            if (!expanded) onKeyboardClick?.invoke()
+        },
+
+        // Long press: floating menu.
+        onLongClick = ::showMenu,
         onDragStarted = { collapse(withBounce = false) },
         onPositionChanged = { if (expanded) placeSatellites(animate = false) },
     )
