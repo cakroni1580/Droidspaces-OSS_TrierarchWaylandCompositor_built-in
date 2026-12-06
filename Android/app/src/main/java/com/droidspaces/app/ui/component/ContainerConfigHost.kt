@@ -37,6 +37,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -57,7 +59,7 @@ import com.droidspaces.app.util.ContainerInfo
 import com.droidspaces.app.util.GatewayErrors
 import com.droidspaces.app.util.MacvlanErrors
 
-enum class ConfigPage { Root, Network, Env, Privileged, Mounts }
+enum class ConfigPage { Root, Network, Env, Privileged, Mounts, Cores }
 
 /**
  * The container config screen and the pages it opens, shared by the create
@@ -82,6 +84,7 @@ fun ContainerConfigHost(
     gatewayErrors: GatewayErrors,
     macvlanErrors: MacvlanErrors,
     collisionContainer: ContainerInfo?,
+    unsaved: Boolean = false,
     leadingContent: @Composable ColumnScope.() -> Unit = {},
 ) {
     val clearFocus = rememberClearFocus()
@@ -95,6 +98,9 @@ fun ContainerConfigHost(
     // round trip. The holder keeps it. Only the root: a page's draft starts
     // fresh each time it opens.
     val saved = rememberSaveableStateHolder()
+    // Read once as the screen opens, so the Pin to cores page has them the moment it shows.
+    var cores by remember { mutableStateOf(emptyList<Core>()) }
+    LaunchedEffect(Unit) { cores = readCores() }
 
     // The same crossfade the navigation graph gives every pushed screen (the
     // Settings and Auto Boot Priority pages), so a sub-page opens like one.
@@ -111,9 +117,20 @@ fun ContainerConfigHost(
         CompositionLocalProvider(LocalPageActive provides (current == page)) {
             when (current) {
                 ConfigPage.Root -> saved.SaveableStateProvider(ConfigPage.Root) {
+                    // Leaving with edits not saved asks first, as a page with a draft does.
+                    // With nothing to lose, back stays the navigation's.
+                    var askDiscard by rememberSaveable { mutableStateOf(false) }
+                    BackHandler(enabled = unsaved && LocalPageActive.current) { clearFocus(); askDiscard = true }
+                    if (askDiscard) {
+                        DiscardEditsDialog(
+                            explicit = true,
+                            onDiscard = { askDiscard = false; onBack() },
+                            onKeepEditing = { askDiscard = false }
+                        )
+                    }
                     ConfigPageScaffold(
                         title = title,
-                        onBack = { clearFocus(); onBack() },
+                        onBack = { clearFocus(); if (unsaved) askDiscard = true else onBack() },
                         bottomBar = bottomBar,
                         scrollState = rootScroll
                     ) {
@@ -145,6 +162,12 @@ fun ContainerConfigHost(
                 ConfigPage.Privileged -> PrivilegedModePage(
                     initial = state.privileged,
                     onApply = { onStateChange(state.copy(privileged = it)); close() },
+                    onClose = close
+                )
+                ConfigPage.Cores -> CorePinPage(
+                    initial = state.cpusetCpus,
+                    cores = cores,
+                    onSave = { onStateChange(state.copy(cpusetCpus = it)); close() },
                     onClose = close
                 )
                 ConfigPage.Mounts -> BindMountsPage(

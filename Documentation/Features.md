@@ -46,7 +46,9 @@ A change takes effect the next time the container starts. In the app, the contai
 
 ### Port Forwarding
 
-`--port=[HOST:]CONTAINER[/tcp|udp]`, key `port_forwards`. NAT mode only. Makes a service inside the container reachable on a port of the host, from the host itself and from any network it is on. `--port=22` maps the same port on both sides, `--port=8080:80` maps host 8080 to container 80, and `--port=1000-2000:1000-2000` maps a range of the same size. Without a protocol only TCP is forwarded; add `/udp` for UDP. Repeat the flag or separate entries with commas.
+`--port=[HOST:]CONTAINER[/tcp|udp|tcp6|udp6]`, key `port_forwards`. NAT mode only. Makes a service inside the container reachable on a port of the host, from the host itself and from any network it is on. `--port=22` maps the same port on both sides, `--port=8080:80` maps host 8080 to container 80, and `--port=1000-2000:1000-2000` maps a range of the same size. Without a protocol only TCP is forwarded; add `/udp` for UDP. Repeat the flag or separate entries with commas.
+
+`/tcp6` and `/udp6` forward the same way over IPv6: `--port=2222:22/tcp6` makes port 22 of the container reachable on port 2222 of the host's routable IPv6 addresses. This needs IPv6 NAT (see [Disable IPv6](#disable-ipv6)), and unlike IPv4 it only answers connections that come from other machines, not from the host itself.
 
 ### Gateway Container and Gateway LAN
 
@@ -113,14 +115,15 @@ Known GPU families: Mesa DRI render nodes on Intel, AMD and most ARM SoCs, Qualc
 
 ## Resource limits
 
-`--memory=SIZE`, `--cpus=COUNT` and `--pids-limit=N`, keys `memory_limit`, `cpu_quota` with `cpu_period`, and `pids_limit`. Off by default; a container shares everything the device has.
+`--memory=SIZE`, `--cpus=COUNT`, `--cpuset-cpus=LIST` and `--pids-limit=N`, keys `memory_limit`, `cpu_quota` with `cpu_period`, `cpuset_cpus`, and `pids_limit`. Off by default; a container shares everything the device has.
 
 - **Limit memory**: `--memory=512M` or `--memory=2G`, at least `4M`. The container cannot grow past it into the device's swap, so at the limit its own OOM killer ends a process inside it instead of the phone slowing down as zram fills. Everything inside the container, `free` and fastfetch included, reports usage against this limit and no swap.
 - **Allow swap**: `--allow-swap`, key `allow_swap`. Lets a memory-limited container use the device's swap past its limit, as it could before the cap, and shows it the device's swap. `droidspaces info` and `show --json` say whether a running container may swap.
 - **Limit CPU**: `--cpus=1.5` gives the container one and a half cores' worth of time, spread over all cores.
+- **Pin to cores**: `--cpuset-cpus=0-3` runs the container only on cores 0 to 3, a list like `0-3,6` works too. Limit CPU sets how much time it gets, this sets where it runs, and the two combine. Inside, nproc, htop, fastfetch and `/proc/cpuinfo` see only the pinned cores, numbered from 0, with their real clock speeds. With Limit CPU as well they see as many of the pinned cores as the limit rounds up to. `--cpuset-cpus=` with nothing after it removes the pin.
 - **Limit processes**: the most processes and threads the container may have at once, minimum 16. A systemd distribution needs a few hundred.
 
-Each limit needs its cgroup controller in the kernel: `CONFIG_MEMCG`, `CONFIG_CFS_BANDWIDTH` and `CONFIG_CGROUP_PIDS`. The app greys out a limit the kernel cannot enforce and names the missing option; the CLI skips it at start with a warning. Stock Android kernels often lack the CPU and process ones. `droidspaces info` prints the limits in force and current usage.
+Each limit needs its cgroup controller in the kernel: `CONFIG_MEMCG`, `CONFIG_CFS_BANDWIDTH`, `CONFIG_CPUSETS` and `CONFIG_CGROUP_PIDS`. The app greys out a limit the kernel cannot enforce and names the missing option; the CLI skips it at start with a warning. Stock Android kernels often lack the CPU and process ones. Android uses cpusets itself, so pinning works on every phone. A pin that names a core the device does not have, or on Android one that is offline at the time, is skipped the same way. On Android a pinned core that goes offline while the container runs is dropped from its pin until the next start, and if every pinned core goes offline the container runs on any core until then. `droidspaces info` prints the limits in force and current usage.
 
 One gap: a program that asks the kernel directly through `sysinfo()` rather than reading `/proc` still sees the host's memory and load. OpenWrt's LuCI does this. The limit is enforced all the same.
 

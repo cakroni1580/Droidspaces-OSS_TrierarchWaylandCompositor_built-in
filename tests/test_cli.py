@@ -2,10 +2,11 @@
 
 import os
 import re
+import shutil
 import subprocess
 import unittest
 
-from dstest import DS, Container, DsTest, ds, ds_json, require_daemon, tree_version
+from dstest import CACHE, DS, Container, DsTest, ds, ds_json, require_daemon, tree_version
 
 
 def setUpModule():
@@ -21,11 +22,11 @@ class Cli(DsTest):
         out = ds("help", check=True).stdout
         self.assertTrue(out.startswith("Droidspaces v"), out[:80])
         self.assertIn("Usage: droidspaces [options] <command> [args]", out)
-        for cmd in ("start", "stop", "restart", "enter", "run", "info", "pid", "show", "scan", "check", "docs", "help", "version", "daemon"):
+        for cmd in ("start", "stop", "restart", "enter", "run", "info", "pid", "show", "scan", "check", "docs", "help", "version", "daemon", "mode"):
             self.assertRegex(out, re.compile(rf"^\s+{cmd}\b", re.M), f"{cmd} missing from help")
         for flag in ("--rootfs", "--rootfs-img", "--name", "--hostname", "--conf", "--net", "--gateway", "--macvlan-parent",
                      "--nat-ip", "--upstream", "--port", "--dns", "--disable-ipv6", "--hw-access", "--gpu", "--x11",
-                     "--memory", "--allow-swap", "--cpus", "--pids-limit", "--privileged", "--allow-sandboxing",
+                     "--memory", "--allow-swap", "--cpus", "--cpuset-cpus", "--pids-limit", "--privileged", "--allow-sandboxing",
                      "--allow-vts", "--foreground", "--init", "--user", "--stdin", "--env", "--bind", "--reset", "--json"):
             self.assertIn(flag, out, f"{flag} missing from help")
 
@@ -45,8 +46,10 @@ class Cli(DsTest):
         self.assertEqual(d["kernel_version"], 1)
         self.assertIn("requirements_met", d)
         self.assertIn(tree_version(), d["version"])
-        for probe in ("pid_ns", "mnt_ns", "net_ns", "cgroup2", "veth", "bridge", "seccomp", "overlayfs"):
+        for probe in ("pid_ns", "mnt_ns", "net_ns", "cgroup2", "veth", "bridge", "seccomp", "overlayfs", "cpu_pinning"):
             self.assertIn(d[probe], (0, 1), probe)
+        # The probe asks for a real filter; every kernel this suite runs on has seccomp filters
+        self.assertEqual(d["seccomp"], 1)
 
     def test_check_human(self):
         p = ds("check", check=True)
@@ -67,6 +70,11 @@ class Cli(DsTest):
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("Unknown command", p.stdout + p.stderr)
 
+    def test_cpuset_cpus_takes_only_a_cpu_list(self):
+        # The value goes into container.config, so a newline must never get through
+        for value in ("0\nnet_mode=host", "1 2", "a"):
+            self.assertNotEqual(ds(f"--cpuset-cpus={value}", "version").returncode, 0, value)
+
     def test_unknown_option_is_rejected(self):
         # A misspelt flag must not be dropped on the floor.
         p = ds("--bogus-option", "version")
@@ -81,6 +89,16 @@ class Cli(DsTest):
         env = dict(os.environ, DS_NO_PROXY="1")
         p = subprocess.run([DS, "check"], capture_output=True, text=True, env=env, timeout=60)
         self.assertEqual(p.returncode, 0, p.stderr)
+
+    def test_long_argv0_is_not_truncated(self):
+        # A build in a nested checkout runs by a path past 64 bytes; prog_name must hold all of it
+        link = CACHE / ("x" * 80) / "droidspaces"
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.unlink(missing_ok=True)
+        link.symlink_to(shutil.which(DS) or DS)
+        p = subprocess.run([str(link), "version"], capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertNotIn("String truncation", p.stdout + p.stderr)
 
     def test_scan_runs_without_containers(self):
         p = ds("scan", check=True)

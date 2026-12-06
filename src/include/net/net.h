@@ -35,9 +35,11 @@ struct ds_net_handshake {
  * ID random; ours is fixed (64:73:70 is "dsp") for the same reason the IPv4
  * side is a fixed 172.28.0.0/16: the monitor, the cleanup path and the docs
  * all need to name it without reading state.
- *   Bridge mode:  ds-br0 is fd64:7370::1 and containers share fd64:7370::/64.
- *   Bridgeless:   each container gets fd64:7370:0:XXYY::/64, where XX.YY are
- *                 the last two octets of its 172.28.XX.YY address.
+ *   Each container gets its own fd64:7370:0:XXYY::/64, where XX.YY are the
+ *   last two octets of its 172.28.XX.YY address (XX >= 1).
+ *   Bridge mode:  ds-br0 holds fd64:7370::1 in the reserved 0000 subnet and
+ *                 routes fd64:7370::/48.
+ *   Bridgeless:   each container's /64 is routed at its host veth.
  * Containers always route through fe80::1, which sits on the bridge or on the
  * bridgeless host veth. */
 #define DS_NAT6_SUBNET "fd64:7370::/48"
@@ -137,6 +139,9 @@ void parse_cidr(const char *cidr, uint32_t *ip_out, uint32_t *mask_out);
 /* ipt/portfwd.c */
 int ds_ipt_add_portforwards(struct ds_port_forward *pfs, int count,
                             const char *container_ip);
+/* Returns the rules installed, or -1 if one failed and a retry may help */
+int ds_ipt_sync_portforwards6(const struct ds_port_forward *pfs, int count,
+                              const char *container_ip, const char *ip6);
 int ds_ipt_remove_portforwards(struct ds_config *cfg);
 
 /* ipt/rules.c */
@@ -238,6 +243,15 @@ int ds_nl_add_rule4(ds_nl_ctx_t *ctx, uint32_t src_be, uint8_t src_len,
                     uint32_t dst_be, uint8_t dst_len, int table, int priority);
 int ds_nl_del_rule4(ds_nl_ctx_t *ctx, uint32_t src_be, uint8_t src_len,
                     uint32_t dst_be, uint8_t dst_len, int table, int priority);
+
+/* nl/nft.c
+ * The iface ACCEPT rule `iptables -I <chain> -i|-o <iface> -j ACCEPT` in
+ * iptables-nft's own chain. Returns 1 when the rule is there (inserted for
+ * ENSURE), 0 when CHECK finds it missing or REMOVE has removed every copy,
+ * -ENOENT when this host has no such chain, which on Android is always. */
+enum { DS_NFT_ENSURE, DS_NFT_CHECK, DS_NFT_REMOVE };
+int ds_nft_iface_accept(int op, int family, const char *chain,
+                        const char *iface, int is_out);
 
 /* route/monitor.c */
 void ds_net_start_route_monitor(const char *container_name);

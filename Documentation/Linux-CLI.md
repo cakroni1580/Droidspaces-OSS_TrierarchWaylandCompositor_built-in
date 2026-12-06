@@ -78,7 +78,7 @@ Asks the container's init to shut down the way its init system expects, waits up
 droidspaces --name=NAME [flags] restart
 ```
 
-The container must be running. `restart` stops it and starts it again with nothing else able to act on it in between, and an image rootfs stays mounted, so it is fast. It reads `container.config` again, so edits made while the container ran take effect, and flags apply as on `start`. Running `reboot` inside the container restarts it the same way.
+The container must be running. `restart` stops it and starts it again with nothing else able to act on it in between, and an image rootfs stays mounted, so it is fast. It reads `container.config` again, so edits made while the container ran take effect, and flags apply as on `start`. Running `reboot` inside the container boots it again with the config it started with, as LXC does, so edits wait for `restart`.
 
 ## enter
 
@@ -192,7 +192,7 @@ Each flag that configures the container is saved in its config file on `start`, 
 | `--net` | `nat` (default), `gateway`, `macvlan`, `host`, `none` | `net_mode` |
 | `--nat-ip` | fixed address in `172.28.0.0/16`, NAT only | `static_nat_ip` |
 | `--upstream` | interfaces to send NAT traffic through, comma-separated, wildcards allowed; turns off auto-detection | `upstream_interfaces` |
-| `--port` | `HOST[:CONTAINER][/tcp\|udp]`, default `tcp`, ranges as `a-b:a-b`, repeatable or comma-separated, NAT only | `port_forwards` |
+| `--port` | `HOST[:CONTAINER][/tcp\|udp\|tcp6\|udp6]`, default `tcp`, ranges as `a-b:a-b`, repeatable or comma-separated, NAT only | `port_forwards` |
 | `-d`, `--dns` | resolvers, comma-separated | `dns_servers` |
 | `-I`, `--disable-ipv6` | | `disable_ipv6` |
 | `--gateway`, `--gateway-container` | the running container that acts as router, required for gateway mode | `gateway_container` |
@@ -224,6 +224,7 @@ Each flag that configures the container is saved in its config file on `start`, 
 | `--memory` | size with `K`, `M`, `G` or `T`, minimum `4M` | `memory_limit`, in bytes |
 | `--allow-swap` | | `allow_swap` |
 | `--cpus` | cores, fractions allowed, minimum `0.01` | `cpu_quota` and `cpu_period`, in microseconds |
+| `--cpuset-cpus` | CPU numbers and ranges, such as `0-3,6`; empty removes the pin | `cpuset_cpus` |
 | `--pids-limit` | process count, 16 to 4194304 | `pids_limit` |
 | `-P`, `--selinux-permissive` | | `selinux_permissive` |
 | `--allow-sandboxing` | | `allow_sandboxing` |
@@ -270,7 +271,7 @@ Every JSON output is one flat object on one line, with strings and integers only
 ```
 
 - `total`: the containers in the workspace, running or not. `ram_total_kb`: the host's memory.
-- `running`: one object per running container, with `name`, `pid`, `os` (the `PRETTY_NAME` from its `os-release`), `hostname`, `ip` and `ip6` (its addresses, comma-separated, without loopback and IPv6 link-local), `anland_sock`, `x11`, `uptime_sec`, `uptime` (as text), `ram_used_kb`, `cpu_permill` (its share of the host's CPU over 250 ms, 0 to 1000), `ram_limit_kb`, `cpu_limit_permill` and `swap_allowed`.
+- `running`: one object per running container, with `name`, `pid`, `os` (the `PRETTY_NAME` from its `os-release`), `hostname`, `ip` and `ip6` (its addresses, comma-separated, without loopback and IPv6 link-local), `anland_sock`, `x11`, `uptime_sec`, `uptime` (as text), `ram_used_kb`, `cpu_permill` (its share of the host's CPU over 250 ms, 0 to 1000), `ram_limit_kb`, `cpu_limit_permill` (the share of the host's online CPUs it may use: its CPU limit or the cores its init may run on, such as a pin, whichever is less, 0 when that is all of them) and `swap_allowed`.
 
 **`info --json`** has one container's keys from `running` above, plus:
 
@@ -278,7 +279,7 @@ Every JSON output is one flat object on one line, with strings and integers only
 - `networking_mode` (`NAT`, `host`, `none`, `gateway` or `macvlan`), then by mode: `nat_ip` and `upstream_interfaces`; `gateway_container`, `gateway_net`, `gateway_bridge` and `gateway_iface`; or `macvlan_parent` and `macvlan_mode`.
 - `disable_ipv6`, `hw_access` (`full`, `GPU` or `none`), and on Android `android_storage`, `tx11_flags`, `virgl`, `virgl_flags`, `pulseaudio` and `anland`.
 - `selinux` (`Permissive` or `Enforcing`) on a host with SELinux.
-- `volatile_mode`, `force_cgroup_v1`, `memory_limit` (bytes), `cpu_quota`, `cpu_period`, `pids_limit`, `sandboxing_allowed`, `vts_allowed`, `foreground_mode`, `dns_servers`, `port_forwards`, `privileged_mode` (when set), `bind_mount_count`, `env_var_count`.
+- `volatile_mode`, `force_cgroup_v1`, `memory_limit` (bytes), `cpu_quota`, `cpu_period`, `cpuset_cpus` (the CPUs a pinned container runs on, empty when it is not pinned), `pids_limit`, `sandboxing_allowed`, `vts_allowed`, `foreground_mode`, `dns_servers`, `port_forwards`, `privileged_mode` (when set), `bind_mount_count`, `env_var_count`.
 
 Keys that do not apply are left out, and the limits are read from the container's cgroup, not from its config.
 
@@ -288,7 +289,7 @@ Keys that do not apply are left out, and the limits are read from the container'
 {"root":0,"kernel_version":1,"pid_ns":0,"mnt_ns":0, ... ,"user_ns":1,"version":"7.2.0","requirements_met":0}
 ```
 
-One key per probe: `root`, `kernel_version`, `pid_ns`, `mnt_ns`, `uts_ns`, `ipc_ns`, `pivot_root`, `procfs`, `sysfs`, `seccomp` are required; `epoll`, `signalfd`, `pty`, `devpts`, `loop`, `ext4`, `cgroup2`, `cgroup_ns`, `mount_api`, `devtmpfs` are recommended; `fuse`, `tun`, `overlayfs`, `net_ns`, `bridge`, `veth`, `macvlan`, `ipv6_nat`, `memory_limit`, `swap_limit`, `cpu_limit`, `cpu_accounting`, `pids_limit`, `user_ns` are optional. `requirements_met` is `1` when every required probe passed.
+One key per probe: `root`, `kernel_version`, `pid_ns`, `mnt_ns`, `uts_ns`, `ipc_ns`, `pivot_root`, `procfs`, `sysfs`, `seccomp` are required; `epoll`, `signalfd`, `pty`, `devpts`, `loop`, `ext4`, `cgroup2`, `cgroup_ns`, `mount_api`, `devtmpfs` are recommended; `fuse`, `tun`, `overlayfs`, `net_ns`, `bridge`, `veth`, `macvlan`, `ipv6_nat`, `memory_limit`, `swap_limit`, `cpu_limit`, `cpu_accounting`, `pids_limit`, `cpu_pinning`, `user_ns` are optional. `requirements_met` is `1` when every required probe passed.
 
 ## Examples
 

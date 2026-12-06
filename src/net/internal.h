@@ -17,6 +17,8 @@
 #define DS_NET_INTERNAL_H
 
 #define DS_RESOLV_CONF "/run/droidspaces/resolv.conf"
+/* Monitor ticks a failed IPv6 port-forward insert is retried for */
+#define DS_PORTFWD6_RETRIES 3
 
 extern int g_current_gw_table;
 extern pthread_mutex_t g_gw_mutex;
@@ -26,6 +28,9 @@ extern int g_host_bridgeless;
 extern char g_host_veth[IFNAMSIZ];
 extern struct ds_port_forward g_host_port_forwards[DS_MAX_PORT_FORWARDS];
 extern int g_host_port_forward_count;
+extern int g_host_port_forward6_count;
+extern int g_host_port_forward6_active;
+extern struct in6_addr g_host_nat6_prefix;
 extern char g_host_container_ip[INET_ADDRSTRLEN];
 extern int g_host_nat6;
 extern pid_t g_host_init_pid;
@@ -52,6 +57,7 @@ int netns_has_link(const char *netns_path, const char *ifname);
 void sync_resolv_order(int v6_first);
 const char *host_filter_iface(void);
 void install_netfilter_rules(void);
+void sync_ipv6_portforwards(int force);
 int setup_nat6_host(ds_nl_ctx_t *ctx, struct ds_config *cfg,
                     struct in6_addr *prefix);
 void ds_net_setup_android_routing(ds_nl_ctx_t *ctx);

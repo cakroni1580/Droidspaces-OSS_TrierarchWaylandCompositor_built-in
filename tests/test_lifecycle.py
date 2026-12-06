@@ -49,6 +49,25 @@ class Lifecycle(DsTest):
         self.assertNotEqual(c.pid(), before)
         self.assertEqual(c.sh("hostname"), "after-restart")
 
+    def test_a_reboot_from_inside_keeps_its_config(self):
+        # Like LXC: the new init boots the config the container started with. Editing the
+        # saved config in between needs root, so that case is checked on a phone; this
+        # guards the reboot itself and that it keeps the limits and hostname.
+        c = self.container("reboot", "--memory=64M", "--hostname=before")
+        old = c.pid()
+        c.run("reboot", check=False)
+        # The new init is listed before its pivot_root, and run says "try again" until
+        # then, so wait for a command to go through, not only for the new pid
+        end = time.time() + 30
+        while time.time() < end:
+            if c.pid() not in (None, old) and c.run("true", check=False).returncode == 0:
+                break
+            time.sleep(0.5)
+        else:
+            self.fail("the rebooted container never took a command")
+        self.assertEqual(c.sh("hostname"), "before")
+        self.assertEqual(c.cgroup("memory.max"), "67108864")
+
     def test_stop_several_with_a_comma_list(self):
         a, b = self.container("multi-a"), self.container("multi-b")
         ds("-n", f"{a.name},{b.name}", "stop", check=True)
@@ -268,6 +287,19 @@ class Environment(DsTest):
         self.assertEqual(c.sh(". /etc/profile.d/droidspaces_env.sh; echo $FOO-$QUOTED"), "bar-q v")
         self.assertEqual(c.sh("echo $FOO-$QUOTED", env_file=env), "bar-q v")
         self.assertEqual(c.saved_config()["env_file"], str(env))
+        # The file sits outside the workspace; a bare start must still load it from the saved config
+        c.stop()
+        c.start(rootfs=False, reset=False)
+        self.assertIn("FOO=bar", c.sh("tr '\\0' '\\n' < /proc/1/environ").splitlines())
+        self.assertEqual(c.saved_config()["env_file"], str(env))
+
+    def test_env_file_with_dotdot_is_refused(self):
+        # The loader drops such a path, so -E refuses it up front instead of losing it on the next start
+        c = self.container("env-dotdot", start=False)
+        (c.work / "env").write_text("FOO=bar\n")
+        p = c.start("-E", f"{c.rootfs}/../env", expect=None)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("--env needs an absolute path", p.stdout + p.stderr)
 
 
 class Binds(DsTest):
