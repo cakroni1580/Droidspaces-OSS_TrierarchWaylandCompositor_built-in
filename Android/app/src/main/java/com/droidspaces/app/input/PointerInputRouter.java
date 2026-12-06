@@ -10,7 +10,8 @@ public final class PointerInputRouter {
     private final PhysicalMouseInputHandler physicalMouseHandler;
     private final TouchpadInputHandler touchpadHandler;
     private final TouchscreenInputHandler touchscreenHandler;
-    private PointerMode mode = PointerMode.TOUCHPAD;
+    // Direct touchscreen menjadi mode input default sejak router dibuat.
+    private PointerMode mode = PointerMode.TOUCHSCREEN;
     private final CursorVisibilityController cursorVisibilityController;
 
     public PointerInputRouter(Context context, PointerEventSink sink,
