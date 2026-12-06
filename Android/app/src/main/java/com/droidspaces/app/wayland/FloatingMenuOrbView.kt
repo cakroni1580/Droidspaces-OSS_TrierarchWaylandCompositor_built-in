@@ -98,10 +98,10 @@ class FloatingMenuOrbView(
 
     init {
         layoutParams = FrameLayout.LayoutParams(sizePx, sizePx)
-        contentDescription = "Trierarch menu"
+        contentDescription = "Open Keyboard"
         scaleType = ScaleType.CENTER_INSIDE
         setPadding(context.dp(18), context.dp(18), context.dp(18), context.dp(18))
-        setImageResource(R.drawable.ic_launcher_foreground)
+        setImageResource(R.drawable.ic_wayland_keyboard)
         setWillNotDraw(false)
         elevation = context.dp(8).toFloat()
         isClickable = true
