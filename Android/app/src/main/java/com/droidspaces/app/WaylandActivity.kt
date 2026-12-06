@@ -97,7 +97,7 @@ class WaylandActivity : ComponentActivity() {
                                  // Simulated touchpad: finger menggerakkan cursor.
                                  FloatingMenuAction(
                                       id = "touchpad",
-                                      icon = android.R.drawable.ic_menu_compass,
+                                      icon = R.drawable.ic_wayland_pointer,
                                       contentDescription = "Switch to Touchpad",
                                       onClick = {
                                           currentPointerMode = PointerMode.TOUCHPAD
@@ -108,7 +108,7 @@ class WaylandActivity : ComponentActivity() {
                                 // Direct touchscreen.
                                 FloatingMenuAction(
                                     id = "touchscreen",
-                                    icon = android.R.drawable.ic_menu_view,
+                                    icon = R.drawable.ic_wayland_touch,
                                     contentDescription = "Switch to Touchscreen",
                                     onClick = {
                                         currentPointerMode = PointerMode.TOUCHSCREEN
