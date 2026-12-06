@@ -12,6 +12,8 @@ object WaylandBridge {
     const val AXIS_SOURCE_FINGER = 1
     const val BUFFER_SHM = "shm"
     const val BUFFER_DMABUF = "dmabuf"
+    // Context aplikasi, tidak menyimpan referensi Activity.
+    private lateinit var appContext: Context
 
     init {
         System.loadLibrary("wayland-server")
@@ -40,6 +42,8 @@ object WaylandBridge {
 
     @JvmStatic
     fun start(context: Context, bufferMode: String, desktopScalePercent: Int): Boolean {
+        // Simpan application context agar aman dari Activity lifecycle.
+        appContext = context.applicationContext
         val runtime = File(context.filesDir, "wayland/runtime")
         check(runtime.isDirectory || runtime.mkdirs()) { "Unable to create Wayland runtime directory" }
         val mode = if (bufferMode == BUFFER_SHM) BUFFER_SHM else BUFFER_DMABUF
@@ -61,6 +65,13 @@ object WaylandBridge {
             lastSurface?.takeIf { it.isValid }?.let { nativeAttachSurface(it) }
         }
         isRunning = started
+        
+        if (started) {
+           WaylandNotification.show(appContext)
+        } else {
+           WaylandNotification.hide(appContext)
+        }
+        
         return started
     }
 
@@ -69,6 +80,9 @@ object WaylandBridge {
         nativeStop()
         activeBufferMode = null
         isRunning = false
+        if (::appContext.isInitialized) {
+            WaylandNotification.hide(appContext)
+        }
     }
 
     @JvmStatic
