@@ -56,14 +56,15 @@ class FloatingActionMenuView(
         clipChildren = false
         clipToPadding = false
         addView(mainOrb)
-        // Context note: dipanggil WaylandActivity untuk memasang aksi keyboard.
-        fun setKeyboardAction(action: (() -> Unit)?) {
-            onKeyboardClick = action
-            visibility = if (action != null || satellites.isNotEmpty()) {
-                View.VISIBLE
-            } else {
-                View.GONE
-            }
+    }
+
+    // Context note: dipanggil WaylandActivity untuk memasang aksi keyboard.
+    fun setKeyboardAction(action: (() -> Unit)?) {
+        onKeyboardClick = action
+        visibility = if (action != null || satellites.isNotEmpty()) {
+            View.VISIBLE
+        } else {
+            View.GONE
         }
     }
 
