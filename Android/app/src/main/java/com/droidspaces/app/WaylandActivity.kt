@@ -118,13 +118,6 @@ class WaylandActivity : ComponentActivity() {
                                         currentPointerMode = PointerMode.TOUCHSCREEN
                                         waylandSurface.setPointerMode(currentPointerMode)
                                     }
-                                 ),
-
-                                 FloatingMenuAction(
-                                     id = "exit",
-                                     icon = android.R.drawable.ic_menu_close_clear_cancel,
-                                     contentDescription = "Close Wayland",
-                                     onClick = { finish() }
                                  )
                               )
                            )
