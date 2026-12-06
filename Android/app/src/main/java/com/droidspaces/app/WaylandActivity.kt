@@ -81,8 +81,8 @@ class WaylandActivity : ComponentActivity() {
                             )
                         )
 
-                        // Mode awal mengikuti default PointerInputRouter: TOUCHPAD.
-                        var currentPointerMode = PointerMode.TOUCHPAD
+                        // Default mode: Direct touchscreen.
+                        var currentPointerMode = PointerMode.TOUCHSCREEN
                         waylandSurface.setPointerMode(currentPointerMode)
 
                         // SHORT PRESS: Keyboard.
