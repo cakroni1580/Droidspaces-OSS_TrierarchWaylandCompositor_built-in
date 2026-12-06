@@ -74,8 +74,8 @@ void print_usage(void) {
       "--upstream wlan0 or wlan0,rmnet*\n"
       "      --port [H:]C[/P]      Forward ports (supports ranges and "
       "symmetric ports)\n"
-      "                            e.g. --port 22, 80:80/tcp, "
-      "1000-2000:1000-2000/udp\n"
+      "                            tcp/udp for IPv4, tcp6/udp6 for IPv6\n"
+      "                            e.g. --port 22 or --port 2222:22/tcp6\n"
       "  -d, --dns=SERVERS         Set custom DNS servers (comma separated)\n"
       "                            e.g. --dns 1.1.1.1,8.8.8.8\n"
       "  -I, --disable-ipv6        Disable IPv6 inside the container\n\n");
@@ -110,6 +110,7 @@ void print_usage(void) {
       "      --allow-swap          Let a memory-limited container use host "
       "swap\n"
       "      --cpus=COUNT          CPU limit (e.g. 1.5, 2)\n"
+      "      --cpuset-cpus=LIST    Run only on these CPUs (e.g. 0-3,6)\n"
       "      --pids-limit=N        Max number of PIDs\n"
       "      --privileged=TAGS     Relax security: nomask, nocaps, noseccomp, "
       "shared, full\n"

@@ -49,6 +49,7 @@ data class ContainerConfigState(
     val memoryLimit: Long = 0,
     val cpuQuota: Long = 0,
     val pidsLimit: Long = 0,
+    val cpusetCpus: String = "",
     val allowSwap: Boolean = false,
 )
 
@@ -88,6 +89,7 @@ fun ContainerInfo.toConfigState(): ContainerConfigState = ContainerConfigState(
     memoryLimit = memoryLimit,
     cpuQuota = cpuQuota,
     pidsLimit = pidsLimit,
+    cpusetCpus = cpusetCpus,
     allowSwap = allowSwap,
 )
 
@@ -131,5 +133,6 @@ fun ContainerInfo.withConfig(state: ContainerConfigState): ContainerInfo = copy(
     memoryLimit = state.memoryLimit,
     cpuQuota = state.cpuQuota,
     pidsLimit = state.pidsLimit,
+    cpusetCpus = state.cpusetCpus,
     allowSwap = state.allowSwap,
 )
