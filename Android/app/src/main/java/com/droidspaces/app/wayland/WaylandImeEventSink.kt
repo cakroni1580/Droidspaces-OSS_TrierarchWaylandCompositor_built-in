@@ -43,19 +43,50 @@ class WaylandImeEventSink(
         textChannelAvailable = textChannelAvailable,
     )
 
+    @Volatile
+    private var closed = false
+
     override fun send(event: AndroidImeEvent) {
-        executor.execute { router.send(event) }
+        if (closed) {
+            Log.w(TAG, "IME event ignored: sink closed")
+            return
+        }
+
+        try {
+            executor.execute {
+               router.send(event)
+            }
+        } catch (error: java.util.concurrent.RejectedExecutionException) {
+            Log.w(TAG, "IME event rejected", error)
+        }
     }
 
-    /** Releases keys the input method may still hold and drops preedit state. */
     fun resetInputState() {
-        executor.execute { router.reset() }
+        if (closed) return
+
+        try {
+            executor.execute {
+               router.reset()
+            }
+        } catch (error: java.util.concurrent.RejectedExecutionException) {
+            Log.w(TAG, "IME reset rejected", error)
+        }
     }
 
     override fun close() {
-        // Let the queued release run before the executor stops; a held modifier
-        // must not outlive the surface it was pressed on.
-        resetInputState()
+        if (closed) return
+
+        closed = true
+
+        // Reset diantrekan sebelum executor dihentikan.
+        try {
+            executor.execute {
+                router.reset()
+            }
+        } catch (error: java.util.concurrent.RejectedExecutionException) {
+            Log.w(TAG, "Final IME reset rejected", error)
+        }
+
         executor.shutdown()
     }
 
