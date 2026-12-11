@@ -146,11 +146,25 @@ class WaylandSurfaceView(
 
     override fun onDetachedFromWindow() {
         removeCallbacks(focusPoll)
+
         inputRouter.cancel(this)
         releasePressedKeys()
-        waylandImeSink.close()
-        clipboardBridge.stop()
+
+        // Context note:
+        // View detach bukan akhir sesi Wayland.
+        // Android masih dapat memanggil finishComposingText()
+        // pada InputConnection lama setelah View detach.
+        // Karena itu IME sink dan executor tetap hidup.
+
         super.onDetachedFromWindow()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+
+        // Pulihkan polling setelah View dipasang kembali.
+        removeCallbacks(focusPoll)
+        post(focusPoll)
     }
 
     private fun updateOutputSize(width: Int, height: Int) {
