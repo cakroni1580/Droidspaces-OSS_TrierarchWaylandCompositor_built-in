@@ -169,7 +169,7 @@ object WaylandBridge {
         desktopScalePercent: Int,
     ): Boolean
     private external fun nativeStop()
-    private external fun nativeAttachSurface(surface: Surface)
+    private external fun nativeAttachSurface(surface: Surface?)
     private external fun nativeSetOutputSize(width: Int, height: Int)
     private external fun nativeMovePointerAbsolute(x: Float, y: Float, timeMillis: Int)
     private external fun nativeMovePointerRelative(deltaX: Float, deltaY: Float, timeMillis: Int)
