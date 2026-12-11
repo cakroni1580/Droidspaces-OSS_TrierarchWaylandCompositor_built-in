@@ -94,7 +94,12 @@ object WaylandBridge {
     /** Forget a Surface that is no longer valid, without touching the host. */
     @JvmStatic
     fun detachSurface(surface: Surface) {
-        if (lastSurface === surface) lastSurface = null
+        // Hanya Surface yang masih aktif boleh meminta native detach.
+        // Callback Surface lama tidak boleh melepas Surface penggantinya.
+        if (lastSurface === surface) {
+            lastSurface = null
+            nativeAttachSurface(null)
+        }
     }
 
     @JvmStatic
