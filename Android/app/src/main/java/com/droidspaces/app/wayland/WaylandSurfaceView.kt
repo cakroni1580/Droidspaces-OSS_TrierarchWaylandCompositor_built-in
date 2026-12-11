@@ -116,11 +116,6 @@ class WaylandSurfaceView(
         textInputActive = WaylandTextInputState.read(textInputStateFile).active
     }
 
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        post(focusPoll)
-    }
-
     /** Reattaches a preserved Android Surface after the Wayland host restarts. */
     fun attachHostSurface() {
         val surface = holder.surface
