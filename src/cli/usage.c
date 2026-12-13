@@ -94,6 +94,9 @@ void print_usage(void) {
       "(Android)\n"
       "      --virgl               Configure VirGL 3D acceleration support\n"
       "      --pulse-audio         Configure PulseAudio sound server "
+      "(Android)\n\n"
+
+      "      --wayland             Bridge Wayland compositor socket into container "
       "support\n\n");
 
   printf(C_BOLD "Options (Resource Limits):" C_RESET "\n"
