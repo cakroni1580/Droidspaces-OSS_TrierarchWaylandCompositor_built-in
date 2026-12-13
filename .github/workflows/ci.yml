@@ -94,7 +94,15 @@ jobs:
         sh scripts/debian-musl-cross.sh
         apt-get install -y --no-install-recommends openjdk-21-jdk-headless sdkmanager
         # Accept Android SDK and NDK licenses.
+        set +o pipefail
         yes | sdkmanager --licenses
+        LICENSE_STATUS=${PIPESTATUS[1]}
+        set -o pipefail
+
+        if [ "$LICENSE_STATUS" -ne 0 ]; then
+          echo "Android SDK license acceptance failed"
+          exit "$LICENSE_STATUS"
+        fi
         sdkmanager --install "platforms;android-36" "build-tools;35.0.0" "ndk;27.0.12077973"
 
     # Gradle's buildBackend makes the four phone arches again later, which is a
