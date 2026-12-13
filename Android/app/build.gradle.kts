@@ -14,9 +14,9 @@ val gitCommitCount = runCatching {
 }.getOrDefault(0)
 
 // Same string as GIT_REV in the Makefile, so the About row and the backend's
-// help name the same commit
+// help name the same commit, with no -dirty mark for the same reason
 val gitRev = runCatching {
-    providers.exec { commandLine("git", "describe", "--always", "--dirty", "--exclude=*") }
+    providers.exec { commandLine("git", "rev-parse", "--short=12", "HEAD") }
         .standardOutput.asText.get().trim().ifEmpty { null }
 }.getOrNull() ?: "unknown"
 
@@ -150,6 +150,13 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+
+    // AGP otherwise puts a dependency list, encrypted to Google Play's key, in the
+    // signing block. It differs on every build, so no rebuild could match a
+    // release, and F-Droid's scanner rejects it as a blob only Google can read.
+    dependenciesInfo {
+        includeInApk = false
+    }
 }
 
 // Build-generated assets live here, registered as an extra source root, so
@@ -172,16 +179,18 @@ tasks.register<Copy>("generateBootModule") {
     inputs.property("versionCode", dsVersionCodeVal)
 }
 
-// The backend the APK ships. make is incremental, so an unchanged src/ costs one no-op per arch
+// The backend and the BusyBox the APK ships. make is incremental, so an unchanged
+// src/ costs one no-op per arch
 val phoneArches = listOf("aarch64", "armhf", "x86_64", "x86")
 val buildBackend = tasks.register<Exec>("buildBackend") {
     workingDir(repo)
-    commandLine(listOf("make") + phoneArches)
+    commandLine(listOf("make") + phoneArches + phoneArches.map { "busybox-$it" })
     inputs.dir(repo.dir("src"))
+    inputs.dir(repo.dir("external/busybox"))
     inputs.file(repo.file("Makefile"))
     // A commit or a stash changes no source, but the binary prints the commit
     inputs.property("gitRev", gitRev)
-    outputs.files(phoneArches.map { repo.file("output/droidspaces-$it") })
+    outputs.files(phoneArches.flatMap { listOf(repo.file("output/droidspaces-$it"), repo.file("output/busybox-$it")) })
 }
 val backendAssets = tasks.register<Sync>("backendAssets") {
     from(buildBackend)
@@ -247,4 +256,7 @@ dependencies {
 
     // Debug
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    // RootExecTest runs on the build machine, its sh standing in for su
+    testImplementation("junit:junit:4.13.2")
 }

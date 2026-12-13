@@ -126,16 +126,21 @@ make format            # clang-format over src/, using the repo .clang-format
 make clean
 ```
 
-Bare `make` prints help and builds nothing. `make native` needs a musl toolchain; if it is
-missing, run `scripts/install-musl.sh <arch>` as the error message tells you.
+Bare `make` prints help and builds nothing. Every build runs on an amd64 Debian 13, a machine
+or a container: `sudo scripts/debian-musl-cross.sh` installs the musl cross compilers for every
+arch from Debian's own packages, the way CI and F-Droid get theirs. Other distributions do not
+package musl for the phone arches, so on those, build in a Debian 13 container. The
+[`debian-container`](https://github.com/ravindu644/Droidspaces-OSS/releases?q=debian-container)
+release is one, rebuilt every week from `container/Debian-13-build.Dockerfile`: a Droidspaces
+rootfs with the toolchains, JDK, Android SDK and a warm gradle cache, where the `debian` user
+builds both halves. `container/build.sh` makes the same tarball locally.
 
 The build is incremental: a header edit rebuilds only the objects that include it, and an
 unchanged arch is a no-op, so `make aarch64` after `make native` costs a full build once and
 nothing afterwards. Objects live under `output/.obj/<arch>`. A compiler or `CFLAGS` change is
 not tracked, so `make clean` after those.
 
-Useful options: `V=1` for full compiler command lines, `NO_STRIP=1` to keep symbols,
-`MUSL_CROSS=dir` to point at a directory of `<triplet>-gcc`.
+Useful options: `V=1` for full compiler command lines, `NO_STRIP=1` to keep symbols.
 
 The build runs with `-Wall -Wextra -Wpedantic -Werror` plus format, shadow, and truncation
 warnings. A warning is a build failure, not a review comment.
@@ -155,14 +160,21 @@ From `Android/`:
 ```
 
 Use the script rather than calling gradle directly. The APK build runs `make` for the four
-phone arches and packages `output/droidspaces-<arch>` as a generated asset, so it needs the
-musl toolchains and never reads a binary you copied by hand.
+phone arches and packages `output/droidspaces-<arch>` and `output/busybox-<arch>` as generated
+assets, so it runs on Debian 13 like the backend build and never reads a binary you copied by
+hand. It also needs a JDK and the Android SDK: Debian's `openjdk-21-jdk-headless` and
+`sdkmanager` are what CI uses. BusyBox
+builds from the `external/busybox` submodule with `make busybox-<arch>`, so run
+`git submodule update --init` once after cloning.
 
 ### CI
 
 `.github/workflows/ci.yml` runs `make all-tarball`, `scripts/mkdeb.sh`, and the gradle
-release build on every push and pull request. It does **not** check formatting, so running
-`make format` is your responsibility.
+release build on every push and pull request, then `make test` against the x86_64 build. The
+build runs in a Debian 13 container with `scripts/debian-musl-cross.sh`, Debian's JDK 21 and
+`sdkmanager`, the environment F-Droid rebuilds releases in, so keep it that way: a toolchain
+from anywhere else makes F-Droid's APK differ from ours. It does **not** check formatting, so
+running `make format` is your responsibility.
 
 A release is a tag: `make bump NEW=x.y.z`, commit, then push the tag `vx.y.z`. CI refuses a
 tag that does not match `DS_VERSION`, and publishes the APK, tarball, Debian packages and a
@@ -172,6 +184,11 @@ To announce it, `python3 scripts/release-post/release_post.py --theme <palette> 
 renders the Telegram poster into `output/release-post/`, in any of the app's `ThemePalette`s and
 three styles (`cookies`, `rack`, `shapes`, or `all` of either). It reads the version, the logo
 and the palettes from the tree, so it needs no edits between releases.
+
+`python3 scripts/readme-hero/readme_hero.py` redraws the README hero in English and Chinese
+and the website's link preview (`output/readme-hero/og-image.png`, which goes to the site as
+`assets/images/og-image.png`). It reads the binary size from `README.md`, so rerun it when that
+changes, or with `--shot` when the terminal capture it shows gets old.
 
 ## Code Style
 
@@ -394,6 +411,8 @@ conventions: 24.dp for dialog and screen horizontal padding, 16.dp for card inne
 | `ContainerCommandBuilder.buildStart/Stop/Restart/Usage/GetIpCommand(...)` | same | Driving the backend binary. Do not assemble these by hand |
 | `ContainerCommandBuilder.buildDeleteCommand(path, useSparseImage)` | same | Deleting a container's files on uninstall. Clears the immutable and append-only flags a guest can leave in a directory rootfs, which stop a bare `rm -rf` |
 | `ContainerCommandBuilder.getConfigPath(container)` | same | The canonical container config path |
+| `Root.read(cmd, timeoutMs)` | `util/RootExec.kt` | A root command that changes nothing but can wait: it enters a container, asks the daemon, or touches a path the user picked. Its own `su` process, killed at the timeout, never queued |
+| `Root.change(cmd, timeoutMs, onLine)` | same | A root command that changes something. Its own `su` process, one change at a time in order, killed at the timeout. The named timeouts sit at the top of the file |
 | `ContainerOperationExecutor.executeCommand(command, operation, logger, ...)` | `util/ContainerOperationExecutor.kt` | Any long root command whose output must stream into the UI |
 | `ContainerOperationExecutor.checkCommandSuccess(command)` | same | Fire and check, no logging |
 | `ContainerLogger` / `ViewModelLogger(onLog)` | `util/ContainerLogger.kt` | The log sink every installer and executor takes |
@@ -401,7 +420,11 @@ conventions: 24.dp for dialog and screen horizontal padding, 16.dp for card inne
 | `Constants.getDroidspacesCommand()` | `util/Constants.kt` | Resolving the binary in PATH versus its full path |
 
 The global libsu configuration lives in `DroidspacesApplication.kt`. That is the only place
-it should be set.
+it should be set. Its shared shell runs one command at a time and has no timeout, so one
+command that never returns hangs every root call behind it (#359). `Shell.cmd` is therefore
+only for quick reads of host state that wait on no other process: a `test -f`, a `cat` of a
+file under our own workspace, `/proc` or `/sys`. Everything else goes through `Root`, and its
+caller handles a result whose `timedOut` is set.
 
 ### Android: validation and security
 

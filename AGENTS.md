@@ -12,8 +12,10 @@ Droidspaces is a container runtime. Two halves:
 - `Android/` is the Compose app that drives that binary over a root shell.
 
 The compiled backend ships inside the APK. Gradle runs `make` for the four phone arches and
-packages `output/droidspaces-<arch>` as a generated asset, so the APK always carries the
-backend from the tree it was built from.
+packages `output/droidspaces-<arch>` and `output/busybox-<arch>` as generated assets, so the
+APK always carries the backend from the tree it was built from. BusyBox builds from the
+`external/busybox` submodule: clone with `--recurse-submodules`, or run
+`git submodule update --init`.
 
 ## Build
 
@@ -37,8 +39,8 @@ Android app, from `Android/`:
 ./build.sh release     # signed release
 ```
 
-Use the script, not gradle directly. It needs the musl toolchains, because the APK build runs
-`make`. CI runs `make all-tarball`, `scripts/mkdeb.sh`, then gradle, and does not check
+Use the script, not gradle directly. Every build, backend or APK, runs on an amd64 Debian 13
+with `sudo scripts/debian-musl-cross.sh` done once: the APK build runs `make` too. CI runs `make all-tarball`, `scripts/mkdeb.sh`, then gradle, and does not check
 formatting, so `make format` is on you. A pushed `v*` tag that matches `DS_VERSION` publishes
 a release.
 
@@ -221,6 +223,10 @@ These are choke points. Bypassing one is a bug, not a shortcut.
 
 - `ContainerCommandBuilder.quote()` in `Android/app/src/main/java/com/droidspaces/app/util/ContainerCommandBuilder.kt`
   wraps every dynamic value that reaches a root shell.
+- `Root` in `Android/app/src/main/java/com/droidspaces/app/util/RootExec.kt` runs every root
+  command that can block or that changes something, each in its own `su` process with a
+  timeout. `Shell.cmd` is libsu's one shared shell, where a command that never returns hangs
+  every root call behind it: only quick reads of host state go there.
 - `ContainerInitManager.isSafeServiceName()` allow-lists service names that came from inside a
   container. It fails closed. So does `ValidationUtils`.
 - `ds_peer_authorized()` in `src/security/peer_auth.c` is the only authorization gate in the tree, and

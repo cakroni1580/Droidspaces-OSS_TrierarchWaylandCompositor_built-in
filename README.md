@@ -78,7 +78,6 @@ Everything below is also on the [documentation site](https://www.droidspaces.org
 | [Anland](Documentation/Anland.md) | A Wayland desktop on Android through the Anland app, for KDE Plasma and other Wayland compositors. |
 | [Recipes](Documentation/Cool-things-you-can-do.md) | A phone as a home server with Tailscale, Docker inside a container, and more. |
 | [Troubleshooting](Documentation/Troubleshooting.md) | Symptoms, causes and fixes. |
-| [NixOS](Documentation/Nix-NixOS.md) | Building and configuring a NixOS container. |
 | [Networking from zero](Documentation/Networking-From-Zero.md) | How the network modes work, from IP addresses up to an OpenWrt gateway. |
 | [Uninstallation](Documentation/Uninstallation.md) | Removing Droidspaces from Android or Linux. |
 
@@ -91,9 +90,10 @@ Questions and help go to the [Telegram discussion group](https://t.me/Droidspace
 ## Credits
 
 - [LXC](https://github.com/lxc/lxc), the architectural inspiration.
-- [BusyBox](https://busybox.net/), the static binary the app uses for extraction and setup ([our build](https://github.com/Droidspaces/busybox-droidspaces), commit d14464f1).
+- [BusyBox](https://busybox.net/), the static binary the app uses for extraction and setup ([our build](https://github.com/Droidspaces/busybox-droidspaces), the `external/busybox` submodule).
 - [ReTerminal](https://github.com/RohitKushvaha01/ReTerminal), [Termux](https://github.com/termux/termux-app) and [LXC-Manager](https://github.com/Container-On-Android/LXC-Manager), the terminal emulator backend.
 - [JetBrains Mono](https://www.jetbrains.com/legalforms/fonts/), the monospace typeface in the app, under the [SIL Open Font License 1.1](https://scripts.sil.org/OFL).
+- [Anthropic](https://www.anthropic.com/), for six months of Claude Ultra through the [Claude for Open Source Program](https://claude.com/contact-sales/claude-for-oss).
 
 ## License
 

@@ -12,8 +12,19 @@ CC ?= cc
 # DS_VERSION in droidspaces.h is the one place the version lives; `make bump` rewrites it
 VERSION := $(shell grep "DS_VERSION" $(SRC_DIR)/include/droidspaces.h | awk '{print $$3}' | tr -d '"')
 
-# Commit the build came from, -dirty with uncommitted changes, unknown outside git
-GIT_REV := $(or $(shell git describe --always --dirty --exclude='*' 2>/dev/null),unknown)
+# Commit the build came from, unknown outside git. No -dirty mark: F-Droid's
+# scanner deletes gradlew before every build, so its tree is always dirty and
+# its APK would never match ours. A fixed length, because git's default grows
+# with the object count, which need not match between two clones.
+GIT_REV := $(or $(shell git rev-parse --short=12 HEAD 2>/dev/null),unknown)
+
+# The help's "Built on" comes from __DATE__ and __TIME__, which GCC takes from
+# SOURCE_DATE_EPOCH, in UTC, when it is set. The commit's time makes the same
+# commit always give the same binary; F-Droid exports this very value too.
+SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct 2>/dev/null)
+ifneq ($(SOURCE_DATE_EPOCH),)
+  export SOURCE_DATE_EPOCH
+endif
 
 NPROC := $(shell nproc 2>/dev/null || sysctl -n hw.logicalcpu 2>/dev/null || echo 4)
 
@@ -176,16 +187,13 @@ FORCE:
 # The link target is a real file, so an unchanged arch is a no-op
 BINARY = $(OUT_DIR)/$(BINARY_NAME)-$(ARCH)
 
-find-cc = $(shell \
-	if [ -n "$(MUSL_CROSS)" ] && [ -f "$(MUSL_CROSS)/$(1)-gcc" ]; then \
-		echo "$(MUSL_CROSS)/$(1)-gcc"; \
-	elif [ -f "$(HOME)/toolchains/$(1)-cross/bin/$(1)-gcc" ]; then \
-		echo "$(HOME)/toolchains/$(1)-cross/bin/$(1)-gcc"; \
-	elif command -v $(1)-gcc >/dev/null 2>&1; then \
-		echo "$(1)-gcc"; \
-	fi)
+# The musl cross compilers come from Debian 13's own packages, set up by
+# scripts/debian-musl-cross.sh, the way CI and F-Droid build
+find-cc = $(shell command -v $(1)-gcc 2>/dev/null)
+NO_CC = On an amd64 Debian 13, run: sudo scripts/debian-musl-cross.sh
 
-.PHONY: all help clean native x86_64 aarch64 armhf x86 riscv64 all-build all-tarball debug-hardened format bump test
+.PHONY: all help clean native x86_64 aarch64 armhf x86 riscv64 all-build all-tarball debug-hardened format bump test \
+        busybox-x86_64 busybox-aarch64 busybox-armhf busybox-x86
 
 all: help
 
@@ -203,14 +211,14 @@ help:
 	@echo "Advanced targets:"
 	@echo "  make all-build   - Build for all supported architectures"
 	@echo "  make all-tarball - Build all and create unified distribution"
+	@echo "  make busybox-<arch> - BusyBox for the app (aarch64, armhf, x86_64, x86)"
 	@echo ""
 	@echo "Options:"
 	@echo "  V=1            - Show full compiler commands"
-	@echo "  MUSL_CROSS=dir - Directory holding <triplet>-gcc"
 	@echo "  NO_STRIP=1     - Keep symbols"
 	@echo ""
 	@echo "Other:"
-	@echo "  make bump NEW=x.y.z - Set the version (droidspaces.h)"
+	@echo "  make bump NEW=x.y.z - Set the version (droidspaces.h), refresh contributors.json"
 	@echo "  make clean     - Remove build artifacts"
 	@echo "  make debug-hardened - Build with ASan/UBSan/LSan to find bugs"
 	@echo "  make format    - Run clang-format on all .c/.h/.cpp files"
@@ -236,7 +244,7 @@ $(BINARY): $(OBJS)
 # device-test instructions
 native:
 	@if [ -n "$(NATIVE_CC)" ]; then $(MAKE) --no-print-directory -j$(NPROC) $(BINARY) CC="$(NATIVE_CC)" && cp -f $(BINARY) $(OUT_DIR)/$(BINARY_NAME); \
-	else echo "Error: no musl toolchain for $(ARCH) ($(triplet_$(ARCH))-gcc). Run scripts/install-musl.sh $(ARCH) or set MUSL_CROSS"; exit 1; fi
+	else echo "Error: no musl toolchain for $(ARCH) ($(triplet_$(ARCH))-gcc). $(NO_CC)"; exit 1; fi
 
 triplet_x86_64  = x86_64-linux-musl
 triplet_aarch64 = aarch64-linux-musl
@@ -251,7 +259,39 @@ NATIVE_CC := $(if $(findstring musl,$(shell $(CC) -dumpmachine 2>/dev/null)),$(C
 x86_64 aarch64 x86 armhf riscv64:
 	@CROSS_CC="$(call find-cc,$(triplet_$@))"; \
 	if [ -n "$$CROSS_CC" ]; then $(MAKE) --no-print-directory -j$(NPROC) $(OUT_DIR)/$(BINARY_NAME)-$@ CC=$$CROSS_CC && cp -f $(OUT_DIR)/$(BINARY_NAME)-$@ $(OUT_DIR)/$(BINARY_NAME); \
-	else echo "Error: $(triplet_$@)-gcc not found. Run scripts/install-musl.sh $@ or set MUSL_CROSS"; exit 1; fi
+	else echo "Error: $(triplet_$@)-gcc not found. $(NO_CC)"; exit 1; fi
+
+# BusyBox for the app, from the external/busybox submodule with its own
+# droidspaces.config and the flags of its build-bb.sh. kconfig stamps the build
+# with the time, so pin it to the submodule's commit, formatted in UTC, and the
+# same source always gives the same binary.
+BB_SRC = external/busybox
+bb_arch_x86_64  = x86_64
+bb_arch_aarch64 = arm64
+bb_arch_armhf   = arm
+bb_arch_x86     = x86
+
+# oldconfig reruns when the config or the submodule commit changes: a bump can
+# add options, and BusyBox's own make would then stop to ask about them, which
+# fails with no terminal. New options take their defaults.
+busybox-x86_64 busybox-aarch64 busybox-armhf busybox-x86: busybox-%:
+	@[ -f $(BB_SRC)/Makefile ] || { echo "Error: $(BB_SRC) is empty. Run git submodule update --init"; exit 1; }
+	@o=$(CURDIR)/$(OUT_DIR)/.obj/$@; \
+	CROSS_CC="$(call find-cc,$(triplet_$*))"; \
+	[ -n "$$CROSS_CC" ] || { echo "Error: $(triplet_$*)-gcc not found. $(NO_CC)"; exit 1; }; \
+	set -- -C $(BB_SRC) O=$$o ARCH=$(bb_arch_$*) CROSS_COMPILE=$${CROSS_CC%gcc}; \
+	export TZ=UTC SOURCE_DATE_EPOCH=$$(git -C $(BB_SRC) log -1 --format=%ct); \
+	stamp="$$(git -C $(BB_SRC) rev-parse HEAD) $$(cksum < $(BB_SRC)/droidspaces.config)"; \
+	mkdir -p $$o; \
+	if [ "$$stamp" != "$$(cat $$o/config-stamp 2>/dev/null)" ]; then \
+		cp $(BB_SRC)/droidspaces.config $$o/.config && \
+		{ yes '' | $(MAKE) -s "$$@" oldconfig >/dev/null; } && \
+		echo "$$stamp" > $$o/config-stamp || exit 1; \
+	fi; \
+	$(MAKE) -s "$$@" AR=$${CROSS_CC}-ar \
+		EXTRA_CFLAGS="-flto -Os -ffunction-sections -fdata-sections" \
+		EXTRA_LDFLAGS="-flto -Wl,--gc-sections" -j$(NPROC) busybox && \
+	cp $$o/busybox $(OUT_DIR)/$@ && echo "[+] Built: $(OUT_DIR)/$@"
 
 debug-hardened:
 	@echo "[*] Building hardened debug binary..."
@@ -287,10 +327,15 @@ all-tarball: all-build
 	rm -rf $$TEMP_DIR; \
 	echo "[+] Created: $$TARBALL ($$(du -h $$TARBALL | cut -f1))"
 
+# The About screen's contributors ship as a committed asset, so a release builds
+# the same APK wherever it is built. The API wants a token past 60 requests an
+# hour; gh's will do.
 bump:
 	@echo "$(NEW)" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$$' || { echo "Usage: make bump NEW=x.y.z"; exit 1; }
 	@sed -i 's/define DS_VERSION ".*"/define DS_VERSION "$(NEW)"/' $(SRC_DIR)/include/droidspaces.h
-	@echo "[+] Version $(VERSION) -> $(NEW). Commit it, then tag v$(NEW) to release."
+	@GITHUB_TOKEN=$${GITHUB_TOKEN:-$$(gh auth token 2>/dev/null)} python3 scripts/generate_contributors.py || \
+		echo "[!] contributors.json was not refreshed, the release ships the old list"
+	@echo "[+] Version $(VERSION) -> $(NEW). Commit droidspaces.h and contributors.json, then tag v$(NEW) to release."
 
 format:
 	@command -v clang-format >/dev/null 2>&1 || { echo "Error: clang-format not found"; exit 1; }

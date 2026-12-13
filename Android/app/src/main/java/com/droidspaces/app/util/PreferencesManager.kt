@@ -96,12 +96,13 @@ class PreferencesManager private constructor(context: Context) {
     var terminalKeyboardLeft: Boolean by pref(KEY_TERMINAL_KEYBOARD_LEFT, false)
 
     /** Mirrored into the root-owned flag file the backend's boot scripts read. */
-    var isDaemonModeEnabled: Boolean
+    val isDaemonModeEnabled: Boolean
         get() = prefs.getBoolean(KEY_DAEMON_MODE_ENABLED, false)
-        set(value) {
-            prefs.edit().putBoolean(KEY_DAEMON_MODE_ENABLED, value).apply()
-            Shell.cmd("echo '${if (value) 1 else 0}' > '${Constants.DAEMON_MODE_FILE}'").submit()
-        }
+
+    suspend fun setDaemonModeEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_DAEMON_MODE_ENABLED, value).apply()
+        Root.change("echo '${if (value) 1 else 0}' > '${Constants.DAEMON_MODE_FILE}'")
+    }
 
     var isSymlinkEnabled: Boolean by pref(KEY_SYMLINK_ENABLED, false)
     
@@ -129,9 +130,11 @@ class PreferencesManager private constructor(context: Context) {
 
     val treatAs64BitFlow: Flow<Boolean> = booleanPrefFlow(KEY_TREAT_AS_64BIT, false)
 
-    // One GET to the GitHub releases API per app open. Default on, since the
-    // app only ships through GitHub Releases and nobody polls that page by hand.
-    var checkAppUpdates: Boolean by pref(KEY_CHECK_APP_UPDATES, true)
+    // One GET to the GitHub releases API per app open. Default off: F-Droid
+    // marks an app that contacts a server unasked with the Tracking
+    // anti-feature, and its build must be the same APK as ours, so the
+    // default cannot differ between the two.
+    var checkAppUpdates: Boolean by pref(KEY_CHECK_APP_UPDATES, false)
 
     private fun booleanPrefFlow(key: String, default: Boolean): Flow<Boolean> = callbackFlow {
         trySend(prefs.getBoolean(key, default))

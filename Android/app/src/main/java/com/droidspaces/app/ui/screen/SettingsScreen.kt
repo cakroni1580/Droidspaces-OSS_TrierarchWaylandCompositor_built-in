@@ -192,7 +192,7 @@ fun SettingsScreen(
                     checked = isDaemonModeEnabled,
                     enabled = isRootAvailable,
                     onCheckedChange = { checked ->
-                        prefsManager.isDaemonModeEnabled = checked
+                        scope.launch { prefsManager.setDaemonModeEnabled(checked) }
                     }
                 )
 
