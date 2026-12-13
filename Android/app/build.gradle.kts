@@ -13,6 +13,13 @@ val gitCommitCount = runCatching {
         .standardOutput.asText.get().trim().toInt()
 }.getOrDefault(0)
 
+// Same string as GIT_REV in the Makefile, so the About row and the backend's
+// help name the same commit
+val gitRev = runCatching {
+    providers.exec { commandLine("git", "describe", "--always", "--dirty", "--exclude=*") }
+        .standardOutput.asText.get().trim().ifEmpty { null }
+}.getOrNull() ?: "unknown"
+
 // One version for the app and the backend it ships: DS_VERSION from the C header
 val dsVersionName = Regex("#define\\s+DS_VERSION\\s+\"([^\"]+)\"")
     .find(file("../../src/include/droidspaces.h").readText())?.groupValues?.get(1) ?: "1.0.0"
@@ -38,16 +45,7 @@ android {
         targetSdk = 34
         versionCode = dsVersionCodeVal
         versionName = dsVersionName
-
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        vectorDrawables {
-            useSupportLibrary = true
-        }
-
-        // Wayland compositor is arm64-v8a only
-        ndk {
-            abiFilters += "arm64-v8a"
-        }
+        buildConfigField("String", "GIT_REV", "\"$gitRev\"")
     }
 
     signingConfigs {
@@ -115,13 +113,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/jni/CMakeLists.txt")
-            version = "3.22.1"
-        }
-    }
-
     kotlinOptions {
         jvmTarget = "17"
         freeCompilerArgs += listOf(
@@ -134,6 +125,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
@@ -170,6 +162,8 @@ val buildBackend = tasks.register<Exec>("buildBackend") {
     commandLine(listOf("make") + phoneArches)
     inputs.dir(repo.dir("src"))
     inputs.file(repo.file("Makefile"))
+    // A commit or a stash changes no source, but the binary prints the commit
+    inputs.property("gitRev", gitRev)
     outputs.files(phoneArches.map { repo.file("output/droidspaces-$it") })
 }
 val backendAssets = tasks.register<Sync>("backendAssets") {
