@@ -12,6 +12,9 @@ CC ?= cc
 # DS_VERSION in droidspaces.h is the one place the version lives; `make bump` rewrites it
 VERSION := $(shell grep "DS_VERSION" $(SRC_DIR)/include/droidspaces.h | awk '{print $$3}' | tr -d '"')
 
+# Commit the build came from, -dirty with uncommitted changes, unknown outside git
+GIT_REV := $(or $(shell git describe --always --dirty --exclude='*' 2>/dev/null),unknown)
+
 NPROC := $(shell nproc 2>/dev/null || sysctl -n hw.logicalcpu 2>/dev/null || echo 4)
 
 # V=1 shows full commands, V=0 (default) shows kernel-style short logs
@@ -125,7 +128,6 @@ SRCS = $(SRC_DIR)/main.c \
        $(SRC_DIR)/boot/env.c \
        $(SRC_DIR)/monitor/console.c \
        $(SRC_DIR)/monitor/monitor.c \
-       $(SRC_DIR)/cli/docs.c \
        $(SRC_DIR)/daemon/protocol.c \
        $(SRC_DIR)/daemon/session.c \
        $(SRC_DIR)/daemon/server.c \
@@ -160,6 +162,16 @@ ARCH := $(shell $(CC) -dumpmachine 2>/dev/null | cut -d'-' -f1 | \
 OBJ_DIR = $(OUT_DIR)/.obj/$(ARCH)
 OBJS    = $(SRCS:$(SRC_DIR)/%.c=$(OBJ_DIR)/%.o)
 -include $(OBJS:.o=.d)
+
+# CFLAGS changes are not tracked, so a stamp that is rewritten only when the
+# commit changes is what makes usage.o pick up a new GIT_REV
+GIT_REV_STAMP = $(OBJ_DIR)/git-rev
+$(GIT_REV_STAMP): FORCE
+	@mkdir -p $(dir $@)
+	@echo '$(GIT_REV)' | cmp -s - $@ || echo '$(GIT_REV)' > $@
+$(OBJ_DIR)/cli/usage.o: $(GIT_REV_STAMP)
+$(OBJ_DIR)/cli/usage.o: CFLAGS += -DDS_GIT_REV='"$(GIT_REV)"'
+FORCE:
 
 # The link target is a real file, so an unchanged arch is a no-op
 BINARY = $(OUT_DIR)/$(BINARY_NAME)-$(ARCH)
@@ -246,6 +258,7 @@ debug-hardened:
 	@mkdir -p $(OUT_DIR)
 	$(Q)$(CC) $(SRCS) -o $(OUT_DIR)/$(BINARY_NAME)-hardened \
 		-I$(SRC_DIR)/include -I$(SRC_DIR) -g3 -O1 -pthread -lutil \
+		-DDS_GIT_REV='"$(GIT_REV)"' \
 		-fsanitize=address -fsanitize=undefined -fsanitize=leak \
 		-fstack-protector-strong -D_FORTIFY_SOURCE=2 \
 		-Wall -Wextra -Wno-unused-parameter

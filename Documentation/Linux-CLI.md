@@ -25,6 +25,7 @@ Options and the command can come in any order, short and long forms are intercha
 | `-C`, `--conf`, `--config=FILE` | Load the container's config from this file. |
 | `--json` | JSON output from `show`, `info` and `check`. |
 | `--help` | Same as `help`. |
+| `--version` | Same as `version`. |
 | `DS_NO_PROXY=1` | An environment variable, not a flag: the binary does the work itself instead of handing it to the daemon. |
 
 ## Commands
@@ -43,13 +44,13 @@ Options and the command can come in any order, short and long forms are intercha
 | [`check`](#check) | Probes the kernel for everything Droidspaces uses. |
 | [`daemon`](#daemon) | Starts the background daemon. |
 | [`mode`](#mode) | Says whether commands go through a daemon. |
-| [`docs`, `help`, `version`](#docs-help-version) | The built-in guide, the flag summary, the version. |
+| [`help`, `version`](#help-version) | The flag summary, the version. |
 
 ## How it works
 
 - **The workspace** holds every container's config, PID file and logs: `/var/lib/Droidspaces` on Linux, `/data/local/Droidspaces` on Android.
 - **Flags are saved on `start`.** Each start writes the container's config, with the flags you gave, to `<workspace>/Containers/<name>/container.config`, so later commands need only the name. See [The config file](#the-config-file).
-- **The daemon.** When `droidspaces daemon` is running, every command except `check`, `docs`, `help`, `version` and `mode` is handed to it. The daemon accepts root and members of the `droidspaces` group, so those users need no `sudo`. With no daemon, the binary does the work itself and needs root. `mode` tells you which case you are in.
+- **The daemon.** When `droidspaces daemon` is running, every command except `check`, `help`, `version` and `mode` is handed to it. The daemon accepts root and members of the `droidspaces` group, so those users need no `sudo`. With no daemon, the binary does the work itself and needs root. `mode` tells you which case you are in.
 - **A running container answers for itself.** Commands read a running container's config from its monitor process, the config it booted with, so edits to `container.config` apply on the next start or restart.
 
 ## start
@@ -159,10 +160,9 @@ Needs root, and refuses to start when a daemon already answers. The systemd unit
 droidspaces mode    # prints daemon if a daemon is answering, otherwise direct
 ```
 
-## docs, help, version
+## help, version
 
 ```
-droidspaces docs       # the built-in guide: pages in a terminal, all of it when piped
 droidspaces help       # every command and flag on one screen
 droidspaces version    # the version, for example v7.2.0
 ```
@@ -340,7 +340,8 @@ sudo droidspaces --json show
 | Code | Meaning |
 |------|---------|
 | `0` | Success. `check` always exits `0`: read `requirements_met` instead. |
-| `1` | A bad option or command, no root, a container name that was not found, `pid` printing `NONE`, a failed container in a `stop` list, a daemon that refused you. |
+| `1` | A bad flag value such as `--net=foo`, no root, a container name that was not found, `pid` printing `NONE`, a failed container in a `stop` list, a daemon that refused you. |
+| `2` | A mistyped command line: an unknown, ambiguous or incomplete option, or a missing or unknown command. The error names the closest real spelling when there is one. |
 | `255` | `start`, `stop` or `restart` failed, or `info`, `enter` or `run` found the container not running. |
 
 `run` and `enter` exit with the command's or the shell's own status instead: `128` plus the signal number when it was killed, `127` when the command does not exist, `126` when it exists but cannot run. A command that exits `255` itself looks the same as a failure of Droidspaces.
