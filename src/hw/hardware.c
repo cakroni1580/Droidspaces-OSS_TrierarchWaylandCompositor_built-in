@@ -118,5 +118,6 @@ int setup_hardware_access(struct ds_config *cfg) {
   /* 5. Setup anland display socket -> /run/display.sock (Android only) */
   ds_setup_anland_socket(cfg);
 
+
   return 0;
 }

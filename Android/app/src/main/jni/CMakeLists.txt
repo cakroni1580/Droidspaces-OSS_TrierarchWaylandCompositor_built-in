@@ -1,0 +1,103 @@
+
+# Droidspaces - Wayland compositor CMake build
+#
+# Builds libwayland-compositor.so from trierarch-packages compositor
+# sources plus the Droidspaces JNI bridge.
+#
+# Source layout:
+#   third_party/trierarch/
+#     src/
+#     protocol/generated/
+#     build/wayland-install/include/
+#
+# Prebuilt dependencies:
+#    ../jniLibs/${ANDROID_ABI}/trierarch-wayland-host
+#   ../jniLibs/${ANDROID_ABI}/libwayland-server.so
+#   ../jniLibs/${ANDROID_ABI}/libffi.so
+#
+# Copyright (C) 2026 ravindu644
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+cmake_minimum_required(VERSION 3.22.1)
+project(droidspaces-wayland C)
+
+set(TRIERARCH_ROOT
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../third_party/trierarch"
+)
+
+set(PROTOCOL_DIR
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../third_party/wayland-scanner/src/protocol"
+)
+
+set(WAYLAND_INCLUDE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../third_party/wayland-scanner/src/include"
+)
+
+set(DMABUF_REPORT_INCLUDE
+    "${TRIERARCH_ROOT}/dmabuf-device-report/include"
+)
+
+set(COMPOSITOR_SRC
+    "${TRIERARCH_ROOT}/wayland-host/src"
+)
+
+set(JNILIBS_DIR
+    "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}"
+)
+
+add_library(wayland-server SHARED IMPORTED)
+
+set_target_properties(wayland-server PROPERTIES
+    IMPORTED_LOCATION
+        "${JNILIBS_DIR}/libwayland-server.so"
+)
+
+add_library(ffi SHARED IMPORTED)
+
+set_target_properties(ffi PROPERTIES
+    IMPORTED_LOCATION
+        "${JNILIBS_DIR}/libffi.so"
+)
+
+add_library(trierarch-wayland-host SHARED IMPORTED)
+
+set_target_properties(trierarch-wayland-host PROPERTIES
+    IMPORTED_LOCATION
+        "${JNILIBS_DIR}/libtrierarch-wayland-host.so"
+)
+
+add_library(wayland-compositor SHARED
+
+    # Droidspaces JNI bridge
+    jni_bridge.c
+    
+)
+
+target_include_directories(wayland-compositor PRIVATE
+    ${COMPOSITOR_SRC}
+    ${PROTOCOL_DIR}
+    ${WAYLAND_INCLUDE}
+    ${DMABUF_REPORT_INCLUDE}
+)
+
+
+target_compile_definitions(wayland-compositor PRIVATE
+    $<$<STREQUAL:${ANDROID_ABI},x86_64>:SYS_memfd_create=319>
+    $<$<STREQUAL:${ANDROID_ABI},x86>:SYS_memfd_create=356>
+)
+
+target_compile_options(wayland-compositor PRIVATE
+    -DANDROID
+    -std=gnu11
+    -fPIC
+)
+
+target_link_libraries(wayland-compositor PRIVATE
+    trierarch-wayland-host
+    wayland-server
+    ffi
+    EGL
+    GLESv2
+    log
+    android
+)

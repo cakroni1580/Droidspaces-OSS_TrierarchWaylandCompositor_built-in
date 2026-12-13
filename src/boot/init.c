@@ -343,7 +343,22 @@ int internal_boot(struct ds_config *cfg) {
   /* 16. Custom bind mounts */
   if (!cfg->reboot_cycle && cfg->bind_count > 0)
     ds_log("Setting up %d custom bind mount(s)...", cfg->bind_count);
+  
   setup_custom_binds(cfg, ".");
+
+  /*
+   * Context: Android Wayland integration.
+   *
+   * Exposes the compositor runtime directory and stages its socket
+   * before pivot_root(). All Android Wayland mount handling is owned
+   * by wayland.c.
+   */
+  
+  if (is_android() && !cfg->x11 && !cfg->anland) {
+    if (ds_setup_wayland_socket() < 0) {
+      ds_warn("[Wayland] early socket staging failed; continuing boot");
+    }
+  }
 
   /* 17. pivot_root with MS_MOVE+chroot fallback for ramfs/rootfs environments
    * (e.g. Android recovery) where pivot_root(2) always returns EINVAL because

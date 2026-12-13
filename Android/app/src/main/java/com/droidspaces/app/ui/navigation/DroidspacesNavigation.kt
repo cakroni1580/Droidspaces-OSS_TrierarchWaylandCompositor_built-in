@@ -45,6 +45,10 @@ import com.droidspaces.app.ui.screen.RunitScreen
 import com.droidspaces.app.ui.screen.ContainerTerminalScreen
 import com.droidspaces.app.ui.viewmodel.ContainerInstallationViewModel
 import com.droidspaces.app.ui.viewmodel.ContainerViewModel
+import com.droidspaces.app.WaylandActivity
+import com.droidspaces.app.wayland.WaylandSurfaceView
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.foundation.layout.fillMaxSize
 import com.droidspaces.app.util.ContainerManager
 import com.droidspaces.app.util.FilePickerUtils
 import com.droidspaces.app.ui.util.FullScreenLoading
@@ -59,6 +63,7 @@ import com.droidspaces.app.ui.screen.JournaldScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import android.content.Intent
 
 /**
  * Sealed class representing all navigation destinations.
@@ -123,6 +128,8 @@ sealed class Screen(val route: String) {
     data object Terminal : Screen("terminal/{containerName}") {
         fun createRoute(containerName: String) = "terminal/${Uri.encode(containerName)}"
     }
+
+    data object WaylandDisplay : Screen("wayland_display")
 }
 
 /**
@@ -338,6 +345,13 @@ fun DroidspacesNavigation(
                 },
                 onNavigateToTerminal = { containerName ->
                     navController.navigate(Screen.Terminal.createRoute(containerName))
+                    },
+                onNavigateToWaylandDisplay = {
+                    context.startActivity(
+                        Intent(context, WaylandActivity::class.java).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                        } 
+                    )
                 }
             )
         }
@@ -671,6 +685,22 @@ fun DroidspacesNavigation(
                 onNavigateBack = {
                     navController.popBackStack()
                     sharedContainerViewModel.refresh()
+                }
+            )
+        }
+
+        // Wayland display — global single compositor, no container arg needed
+        composable(
+            route = Screen.WaylandDisplay.route,
+            enterTransition = defaultEnterTransition,
+            exitTransition = defaultExitTransition,
+            popEnterTransition = defaultEnterTransition,
+            popExitTransition = defaultExitTransition,
+        ) {
+            AndroidView(
+                modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+                factory = { context ->
+                    WaylandSurfaceView(context)
                 }
             )
         }

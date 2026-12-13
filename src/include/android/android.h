@@ -41,6 +41,15 @@
 #define TX11_PACTL_BIN TX11_PREFIX "/bin/pactl"
 #define TX11_PULSE_DEFAULT_SINK "AAudio_sink"
 
+/* Wayland compositor paths (Android only — compositor runs inside Droidspaces app) */
+/* Host-side socket created by libwayland-compositor.so in the app's data dir.
+ * The droidspaces binary bind-mounts it into the container's /run/user/0. */
+#define DS_WL_APP_SRC      "/data/data/com.droidspaces.app/files/wayland/runtime"
+#define DS_WL_APP_DST  "run/wayland/socket"
+#define DS_WL_SRC_SOCKET DS_WL_APP_SRC "/wayland-trierarch"
+/* Staged under /run/droidspaces - immune to user-runtime-dir@0 overmounts */
+#define DS_WL_CONTAINER_SOCKET  "run/wayland/wayland-trierarch"
+
 /* android.c */
 void android_optimizations(int enable);
 void android_remount_data_suid(void);
@@ -51,6 +60,17 @@ int ds_anland_daemon_start(struct ds_config *cfg);
 void ds_anland_daemon_stop(struct ds_config *cfg);
 int ds_setup_anland_socket(struct ds_config *cfg);
 void ds_anland_load_sock(struct ds_config *cfg);
+
+/* ---------------------------------------------------------------------------
+ * wayland.c
+ *
+ * No daemon to start/stop: the Wayland compositor runs inside the Droidspaces
+ * Android app as libwayland-compositor.so.  The backend's job is purely to
+ * bridge the socket that the app-side compositor creates into the container.
+ * ---------------------------------------------------------------------------*/
+
+int ds_setup_wayland_socket(void);
+int check_wayland_needs(void);
 
 /* firmware.c */
 void firmware_path_add(const char *fw_path);
