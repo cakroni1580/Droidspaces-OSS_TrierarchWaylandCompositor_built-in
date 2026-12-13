@@ -18,10 +18,21 @@ object WaylandImeBridgeRuntime {
     fun executable(context: Context): File {
         val directory = File(context.filesDir, "wayland/runtime/ime")
         prepareDirectory(directory)
-        val destination = install(context, directory, assetPath, fileName)
-        install(context, directory, supervisorAssetPath, supervisorFileName)
-        install(context, directory, dmabufDeviceReportAssetPath, dmabufDeviceReportFileName)
-        return destination
+
+        // CONTEXT NOTE:
+        // Droidspaces manages its own session lifecycle.
+        // Do not install trierarch-session-supervisor here.
+        val imeBridge = install(context, directory, assetPath, fileName)
+
+        // DMA-BUF device report is an independent guest executable.
+        install(
+            context,
+            directory,
+            dmabufDeviceReportAssetPath,
+            dmabufDeviceReportFileName,
+        )
+
+        return imeBridge
     }
 
     /** Installs the Android-native owner watcher for DroidSpaces sessions. */
