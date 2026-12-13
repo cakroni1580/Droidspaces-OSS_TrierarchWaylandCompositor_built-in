@@ -2,16 +2,17 @@ name: Debian 13 build container
 
 # Every week, a Droidspaces rootfs of Debian 13 with everything the backend and
 # the APK build need, from container/Debian-13-build.Dockerfile, published as a
-# debian-container-<date> release; the newest two are kept. A push that changes
-# what goes into the image rebuilds it too, from any branch.
+# debian-container-<date> release; the newest two are kept. A push to any branch
+# that changes the Dockerfile or this workflow rebuilds it too. Paths are not
+# checked for tag pushes, so without branches every release tag rebuilt it.
 on:
   schedule:
     - cron: '0 0 * * 0'
   workflow_dispatch:
   push:
+    branches: ['**']
     paths:
       - container/**
-      - scripts/debian-musl-cross.sh
       - .github/workflows/debian-container.yml
 
 concurrency:
@@ -62,5 +63,5 @@ jobs:
         gh release create "$TAG" "$F" --target "$GITHUB_SHA" \
           --title "Debian 13 build container $(date -u +%Y-%m-%d)" --notes "$NOTES" --latest=false
         gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
-          -q '.[] | select(.tag_name | startswith("debian-container")) | select(.draft | not) | "\(.created_at) \(.tag_name)"' |
+          -q '.[] | select(.tag_name | startswith("debian-container")) | select(.draft | not) | "\(.published_at) \(.tag_name)"' |
           sort -r | tail -n +3 | while read -r _ tag; do gh release delete "$tag" -y --cleanup-tag; done
