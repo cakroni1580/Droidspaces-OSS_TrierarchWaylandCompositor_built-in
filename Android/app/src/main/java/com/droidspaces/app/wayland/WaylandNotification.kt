@@ -82,11 +82,11 @@ object WaylandNotification {
 
         val shortcut = ShortcutInfoCompat.Builder(context, SHORTCUT_ID)
             .setShortLabel("Wayland")
-            .setLongLabel("Open Wayland Desktop")
+            .setLongLabel("Open Wayland Display")
             .setIcon(
                 IconCompat.createWithResource(
                     context,
-                    R.drawable.ic_wayland_pointer
+                    R.drawable.ic_shortcut_desktop
                 )
             )
             .setIntent(intent)
