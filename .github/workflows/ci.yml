@@ -93,7 +93,9 @@ jobs:
       run: |
         sh scripts/debian-musl-cross.sh
         apt-get install -y --no-install-recommends openjdk-21-jdk-headless sdkmanager
-        sdkmanager --install "platforms;android-36" "build-tools;35.0.0"
+        # Accept Android SDK and NDK licenses.
+        yes | sdkmanager --licenses
+        sdkmanager --install "platforms;android-36" "build-tools;35.0.0" "ndk;27.0.12077973"
 
     # Gradle's buildBackend makes the four phone arches again later, which is a
     # no-op once this has built them
