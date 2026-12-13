@@ -1,0 +1,54 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- Desktop display frame -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="
+            M4.25,4.5
+            H19.75
+            C20.44,4.5 21,5.06 21,5.75
+            V15.25
+            C21,15.94 20.44,16.5 19.75,16.5
+            H4.25
+            C3.56,16.5 3,15.94 3,15.25
+            V5.75
+            C3,5.06 3.56,4.5 4.25,4.5 Z" />
+
+    <!-- Display stand -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="
+            M12,16.5
+            V19.5
+            M8.5,20
+            H15.5" />
+
+    <!-- Wayland pointer cursor -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="0.65"
+        android:strokeLineJoin="round"
+        android:pathData="
+            M8,7
+            L8,13.5
+            L10.1,11.7
+            L11.7,15
+            L13.1,14.3
+            L11.5,11
+            L14.1,10.9
+            Z" />
+
+</vector>
