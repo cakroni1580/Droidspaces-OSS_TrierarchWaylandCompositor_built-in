@@ -46,6 +46,15 @@ object WaylandBridge {
         appContext = context.applicationContext
         val runtime = File(context.filesDir, "wayland/runtime")
         check(runtime.isDirectory || runtime.mkdirs()) { "Unable to create Wayland runtime directory" }
+        // CONTEXT NOTE:
+        // Install guest-side IME executables before starting the Wayland host.
+        // This creates files/wayland/runtime/ime and extracts the APK assets.
+        val imeBridge = WaylandImeBridgeRuntime.executable(appContext)
+
+        android.util.Log.i(
+            "TrierarchWayland",
+            "IME runtime installed: ${imeBridge.absolutePath}, exists=${imeBridge.isFile}",
+        )
         val mode = if (bufferMode == BUFFER_SHM) BUFFER_SHM else BUFFER_DMABUF
         // The server owns the linux-dmabuf global for its whole lifetime and
         // cannot switch buffer paths without disconnecting every client.
