@@ -45,7 +45,7 @@ static void send_output_state(struct wayland_server *server, struct wl_resource 
     int32_t width = server->output_width > 0 ? server->output_width : 1080;
     int32_t height = server->output_height > 0 ? server->output_height : 1920;
 
-    wl_output_send_geometry(resource, 0, 0, width / 4, height / 4,
+    wl_output_send_geometry(resource, 0, 0, width / 10, height / 10,
             WL_OUTPUT_SUBPIXEL_UNKNOWN, "Trierarch", "Wayland",
             WL_OUTPUT_TRANSFORM_NORMAL);
     wl_output_send_mode(resource, WL_OUTPUT_MODE_CURRENT | WL_OUTPUT_MODE_PREFERRED,
