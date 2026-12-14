@@ -107,8 +107,12 @@ set(TRIERARCH_PROTOCOL_SOURCES
 # --------------------------------------------------
 
 set(TRIERARCH_HOST_SOURCES
+    # Local renderer sources (same directory as CMakeLists.txt)
     renderer.c
     vulkan_presenter.c
+
+    
+    # Remaining Trierarch sources
     "${COMPOSITOR_SRC}/surface.c"
     "${COMPOSITOR_SRC}/compositor.c"
     "${COMPOSITOR_SRC}/dmabuf_feedback_device.c"
