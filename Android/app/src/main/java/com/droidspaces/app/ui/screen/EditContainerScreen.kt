@@ -48,6 +48,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.droidspaces.app.ui.component.InlineWarning
 import androidx.compose.material3.Icon
+import com.droidspaces.app.wayland.RendererSettingWayland
 
 @Composable
 fun EditContainerScreen(
@@ -133,7 +134,18 @@ fun EditContainerScreen(
             errorMessage = null
             try {
                 val finalHostname = hostname.ifEmpty { ValidationUtils.sanitizeHostname(container.name) }
-                val updatedConfig = container.withConfig(state).copy(hostname = finalHostname)
+                // CONTEXT NOTE:
+                // Sinkronisasi renderer environment dilakukan saat Save utama.
+                // Konten .env di luar managed renderer block tetap dipertahankan.
+                val updatedState = state.copy(
+                    envFileContent = RendererSettingWayland.mergeRendererEnvironment(
+                        context = context,
+                        existing = state.envFileContent.orEmpty()
+                    )
+                )
+
+                val updatedConfig = container.withConfig(updatedState)
+                    .copy(hostname = finalHostname)
                 val result = withContext(Dispatchers.IO) {
                     ContainerManager.updateContainerConfig(context, container.name, updatedConfig)
                 }
