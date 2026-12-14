@@ -7,11 +7,6 @@ struct output_resource {
     struct wl_resource *resource;
 };
 
-static int32_t scale_percent(const struct wayland_server *server) {
-    return server && server->desktop_scale_percent > 0
-            ? server->desktop_scale_percent : 100;
-}
-
 /*
  * Context:
  * Android Surface defines the actual Wayland output dimensions.
@@ -58,8 +53,8 @@ static void send_output_state(struct wayland_server *server, struct wl_resource 
      * Use approximately 16 pixels per millimeter as an initial
      * estimate for a high-density Android phone display.
      */
-    int32_t physical_width_mm = width / 30;
-    int32_t physical_height_mm = height / 30;
+    int32_t physical_width_mm = width / 16;
+    int32_t physical_height_mm = height / 16;
 
     wl_output_send_geometry(resource, 0, 0,
             physical_width_mm, physical_height_mm,
