@@ -22,9 +22,6 @@ object RendererSettingWayland {
     const val RENDERER_VENUS = "venus"
     const val RENDERER_ADRENO = "adreno"
 
-    private const val ENV_BEGIN = "# BEGIN DROIDSPACES TRIERARCH RENDERER"
-    private const val ENV_END = "# END DROIDSPACES TRIERARCH RENDERER"
-
     private const val VIRGL_SOCKET =
         "/run/wayland/socket/tvgd.sock"
 
@@ -37,21 +34,6 @@ object RendererSettingWayland {
         RENDERER_VIRGL,
         RENDERER_VENUS,
         RENDERER_ADRENO
-    )
-
-    private val managedEnvironmentKeys = setOf(
-        "TRIERARCH_RENDERER",
-        "TRIERARCH_BUFFER",
-        "LIBGL_ALWAYS_SOFTWARE",
-        "GALLIUM_DRIVER",
-        "MESA_LOADER_DRIVER_OVERRIDE",
-        "TRIERARCH_TVG_SOCKET",
-        "VN_DEBUG",
-        "TURNIP_KMD",
-        "FD_FORCE_KGSL",
-        "KWIN_COMPOSE",
-        "WLR_RENDERER",
-        "QT_QUICK_BACKEND"
     )
 
     data class RendererOption(
@@ -83,7 +65,7 @@ object RendererSettingWayland {
             ?: RENDERER_AUTO
     }
 
-    JvmStatic
+    @JvmStatic
     fun saveRenderer(context: Context, renderer: String) {
         require(renderer in supportedRenderers) {
             "Unsupported Trierarch renderer: $renderer"
@@ -197,5 +179,16 @@ object RendererSettingWayland {
                 buildRendererEnvironmentBlock(renderer, buffer)
             )
             .apply()
+    }
+
+    @JvmStatic
+    fun savedRendererEnvironment(context: Context): String {
+        val prefs = preferences(context)
+
+        return prefs.getString(KEY_RENDERER_ENVIRONMENT, null)
+            ?: buildRendererEnvironmentBlock(
+                savedRenderer(context),
+                WaylandBridge.savedBufferMode(context)
+            )
     }
 }
