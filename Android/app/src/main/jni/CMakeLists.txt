@@ -107,6 +107,7 @@ set(TRIERARCH_PROTOCOL_SOURCES
 # --------------------------------------------------
 
 set(TRIERARCH_HOST_SOURCES
+    renderer.c
     "${COMPOSITOR_SRC}/compositor.c"
     "${COMPOSITOR_SRC}/dmabuf_feedback_device.c"
     "${COMPOSITOR_SRC}/dmabuf_feedback_path.c"
@@ -121,7 +122,6 @@ set(TRIERARCH_HOST_SOURCES
     "${COMPOSITOR_SRC}/renderer.c"
     "${COMPOSITOR_SRC}/single_pixel_buffer.c"
     "${COMPOSITOR_SRC}/viewporter.c"
-    "${COMPOSITOR_SRC}/surface.c"
     "${COMPOSITOR_SRC}/subcompositor.c"
     "${COMPOSITOR_SRC}/xdg_shell.c"
     "${COMPOSITOR_SRC}/xdg_output.c"
