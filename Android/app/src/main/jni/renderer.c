@@ -595,6 +595,45 @@ bool trierarch_renderer_valid(const struct renderer_context *renderer) {
     return renderer && (renderer->valid || renderer->vulkan);
 }
 
+/*
+ * Context note:
+ * Guest logical output is mapped uniformly onto the physical Android
+ * EGL surface. Keep the EGL viewport at physical resolution.
+ */
+static void renderer_get_output_transform(
+        struct renderer_context *renderer,
+        double *out_scale,
+        double *out_offset_x,
+        double *out_offset_y) {
+    if (!renderer || !out_scale || !out_offset_x || !out_offset_y)
+        return;
+
+    int logical_w = renderer->server
+            ? trierarch_output_logical_width(renderer->server)
+            : renderer->width;
+
+    int logical_h = renderer->server
+            ? trierarch_output_logical_height(renderer->server)
+            : renderer->height;
+
+    if (logical_w <= 0)
+        logical_w = renderer->width > 0 ? renderer->width : 1;
+
+    if (logical_h <= 0)
+        logical_h = renderer->height > 0 ? renderer->height : 1;
+
+    double sx = (double)renderer->width / logical_w;
+    double sy = (double)renderer->height / logical_h;
+    double scale = sx < sy ? sx : sy;
+
+    if (scale <= 0.0)
+        scale = 1.0;
+
+    *out_scale = scale;
+    *out_offset_x = ((double)renderer->width - logical_w * scale) * 0.5;
+    *out_offset_y = ((double)renderer->height - logical_h * scale) * 0.5;
+}
+
 static void draw_surface(struct renderer_context *renderer,
         struct compositor_surface *surface, int x, int y) {
     struct shm_buffer *buffer = surface->current;
