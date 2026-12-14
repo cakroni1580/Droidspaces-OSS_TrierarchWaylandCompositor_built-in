@@ -153,7 +153,7 @@ target_include_directories(trierarch-wayland-host PRIVATE
     "${PROTOCOL_DIR}"
     "${WAYLAND_INCLUDE}"
     "${DMABUF_REPORT_INCLUDE}"
-     "${TRIERARCH_HOST_SOURCES}/server_internal.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
 target_compile_definitions(trierarch-wayland-host PRIVATE
