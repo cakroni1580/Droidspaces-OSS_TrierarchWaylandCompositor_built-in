@@ -108,6 +108,8 @@ set(TRIERARCH_PROTOCOL_SOURCES
 
 set(TRIERARCH_HOST_SOURCES
     renderer.c
+    vulkan_presenter.c
+    "${COMPOSITOR_SRC}/surface.c"
     "${COMPOSITOR_SRC}/compositor.c"
     "${COMPOSITOR_SRC}/dmabuf_feedback_device.c"
     "${COMPOSITOR_SRC}/dmabuf_feedback_path.c"
@@ -119,7 +121,6 @@ set(TRIERARCH_HOST_SOURCES
     "${COMPOSITOR_SRC}/buffer_shm.c"
     "${COMPOSITOR_SRC}/linux_dmabuf.c"
     "${COMPOSITOR_SRC}/egl_buffer.c"
-    "${COMPOSITOR_SRC}/renderer.c"
     "${COMPOSITOR_SRC}/single_pixel_buffer.c"
     "${COMPOSITOR_SRC}/viewporter.c"
     "${COMPOSITOR_SRC}/subcompositor.c"
@@ -131,7 +132,6 @@ set(TRIERARCH_HOST_SOURCES
     "${COMPOSITOR_SRC}/layer_shell.c"
     "${COMPOSITOR_SRC}/explicit_sync.c"
     "${COMPOSITOR_SRC}/tvg_scanout.c"
-    "${COMPOSITOR_SRC}/vulkan_presenter.c"
 )
 
 # --------------------------------------------------
