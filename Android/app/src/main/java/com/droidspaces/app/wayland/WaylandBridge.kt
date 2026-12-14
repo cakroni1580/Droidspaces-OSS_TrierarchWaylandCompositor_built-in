@@ -73,7 +73,7 @@ object WaylandBridge {
         // session stops the host, so switching modes afterwards works.
         if (activeBufferMode != null && activeBufferMode != mode) {
             android.util.Log.w(
-                "TrierarchWayland",
+                "DroidspacesWayland",
                 "refusing to start Wayland host: running buffer mode $activeBufferMode, requested $mode",
             )
             return false
