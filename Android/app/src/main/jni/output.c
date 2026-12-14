@@ -12,16 +12,21 @@ static int32_t scale_percent(const struct wayland_server *server) {
             ? server->desktop_scale_percent : 100;
 }
 
+/*
+ * Context:
+ * Android Surface defines the actual Wayland output dimensions.
+ * desktop_scale_percent must never modify the output geometry.
+ */
 int trierarch_output_logical_width(wayland_server_t *opaque) {
     struct wayland_server *server = (struct wayland_server *)opaque;
-    int32_t width = server && server->output_width > 0 ? server->output_width : 1080;
-    return width * 100 / scale_percent(server);
+    return server && server->output_width > 0
+            ? server->output_width : 1080;
 }
 
 int trierarch_output_logical_height(wayland_server_t *opaque) {
     struct wayland_server *server = (struct wayland_server *)opaque;
-    int32_t height = server && server->output_height > 0 ? server->output_height : 1920;
-    return height * 100 / scale_percent(server);
+    return server && server->output_height > 0
+            ? server->output_height : 1920;
 }
 
 static void output_release(struct wl_client *client, struct wl_resource *resource) {
@@ -53,8 +58,8 @@ static void send_output_state(struct wayland_server *server, struct wl_resource 
      * Use approximately 16 pixels per millimeter as an initial
      * estimate for a high-density Android phone display.
      */
-    int32_t physical_width_mm = width / 16;
-    int32_t physical_height_mm = height / 16;
+    int32_t physical_width_mm = width / 30;
+    int32_t physical_height_mm = height / 30;
 
     wl_output_send_geometry(resource, 0, 0,
             physical_width_mm, physical_height_mm,
@@ -62,9 +67,13 @@ static void send_output_state(struct wayland_server *server, struct wl_resource 
             WL_OUTPUT_TRANSFORM_NORMAL);
     wl_output_send_mode(resource, WL_OUTPUT_MODE_CURRENT | WL_OUTPUT_MODE_PREFERRED,
             width, height, 60000);
+    /*
+     * Context:
+     * Keep wl_output scale fixed at 1.
+     * Desktop UI scaling is configured independently from output geometry.
+     */
     if (version >= 2) {
-        int32_t scale = scale_percent(server) / 100;
-        wl_output_send_scale(resource, scale > 0 ? scale : 1);
+        wl_output_send_scale(resource, 1);
     }
     if (version >= 4) {
         wl_output_send_name(resource, "Trierarch-1");
