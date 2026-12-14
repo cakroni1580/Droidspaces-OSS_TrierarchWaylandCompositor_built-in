@@ -144,93 +144,55 @@ object RendererSettingWayland {
         }
     }
 
-    /**
-     * Replaces only the environment managed by this module.
-     * Existing unrelated variables and user LD_PRELOAD entries survive.
-     */
     @JvmStatic
     fun mergeRendererEnvironment(
         context: Context,
         existing: String
     ): String {
-        val keyPattern = Regex(
-            """^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*="""
-        )
-
-        val existingPreload = existing
-            .lineSequence()
-            .filterNot { it.trim() == ENV_BEGIN || it.trim() == ENV_END }
-            .mapNotNull { line ->
-                val key = keyPattern.find(line)
-                    ?.groupValues
-                    ?.getOrNull(1)
-
-                if (key == "LD_PRELOAD") {
-                    line.substringAfter('=')
-                        .trim()
-                        .trim('"', '\'')
-                } else {
-                    null
-                }
-            }
-            .flatMap { it.split(Regex("\\s+")).asSequence() }
-            .filter { it.isNotBlank() && it != VIRGL_GBM_SHIM }
-            .distinct()
-            .toList()
-
-        val preserved = existing.lineSequence()
-            .filterNot { line ->
-                val trimmed = line.trim()
-
-                trimmed == ENV_BEGIN ||
-                    trimmed == ENV_END ||
-                    keyPattern.find(line)
-                        ?.groupValues
-                        ?.getOrNull(1)
-                        ?.let {
-                            it in managedEnvironmentKeys ||
-                                it == "LD_PRELOAD"
-                        } == true
-            }
-            .joinToString("\n")
-            .trimEnd()
-
-        val generated = rendererEnvironment(context).toMutableList()
-
-        val generatedPreload = generated
-            .filter { it.startsWith("export LD_PRELOAD=") }
-            .flatMap {
-                it.substringAfter('=')
-                    .trim()
-                    .trim('"', '\'')
-                    .split(Regex("\\s+"))
-            }
-            .filter { it.isNotBlank() }
-
-        val mergedPreload = (existingPreload + generatedPreload)
-            .distinct()
-
-        generated.removeAll {
-            it.startsWith("export LD_PRELOAD=")
-        }
-
-        if (mergedPreload.isNotEmpty()) {
-            generated.add("export LD_PRELOAD=${mergedPreload.joinToString(" ")}")
-        }
-
         // CONTEXT NOTE:
-        // EnvironmentVariablesPage menggunakan format KEY=VALUE.
-        // Jangan gunakan export karena file environment bukan shell script.
+        // Hanya isi blok renderer yang boleh diperbarui.
+        // Semua karakter di luar blok dipertahankan persis seperti aslinya.
+
+        val beginIndex = existing.indexOf(ENV_BEGIN)
+        val endIndex = if (beginIndex >= 0) {
+            existing.indexOf(ENV_END, beginIndex + ENV_BEGIN.length)
+        } else {
+            -1
+        }
+
+        val generated = rendererEnvironment(context)
+
         val managedBlock = buildString {
             appendLine(ENV_BEGIN)
             generated.forEach { line ->
-                appendLine(line.removePrefix("export "))
+                appendLine(line)
             }
             append(ENV_END)
         }
 
-        return listOf(preserved, managedBlock)
-            .filter { it.isNotBlank() }
-            .joinToString("\n\n") + "\n"
-    }
+        // Blok lama ditemukan: hanya ganti rentang blok tersebut.
+        if (beginIndex >= 0 && endIndex >= 0) {
+            val endExclusive = endIndex + ENV_END.length
+
+            return existing.substring(0, beginIndex) +
+                managedBlock +
+                existing.substring(endExclusive)
+        }
+
+        // Blok belum ada: tambahkan tanpa mengubah isi sebelumnya.
+        return buildString {
+           append(existing)
+
+           if (existing.isNotEmpty() && !existing.endsWith("\n")) {
+               append('\n')
+           }
+
+           if (existing.isNotEmpty() && !existing.endsWith("\n\n")) {
+               append('\n')
+           }
+
+           append(managedBlock)
+           append('\n')
+       }
+   }
 }
