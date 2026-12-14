@@ -93,6 +93,11 @@ object WaylandBridge {
                  .putInt(KEY_DESKTOP_SCALE, scale)
                  .apply()
 
+             // CONTEXT NOTE:
+             // Perubahan buffer harus memperbarui renderer_environment
+             // setelah buffer_mode terbaru tersimpan.
+             RendererSettingWayland.syncRendererEnvironment(app)
+
              android.util.Log.i(
                  "TrierarchWayland",
                  "Runtime settings applied: buffer=$mode scale=$scale%"
