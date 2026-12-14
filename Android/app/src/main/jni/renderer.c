@@ -73,6 +73,10 @@ static bool dmabuf_modifier_is_linear(uint64_t modifier) {
     return modifier == 0;
 }
 
+/*
+ * DRM FourCC helpers:
+ * Used only for DMA-BUF formats.
+ */
 static bool format_needs_rb_swizzle(uint32_t format) {
     return format == TRIERARCH_DRM_FORMAT_XRGB8888 ||
             format == TRIERARCH_DRM_FORMAT_ARGB8888;
@@ -81,6 +85,41 @@ static bool format_needs_rb_swizzle(uint32_t format) {
 static bool format_is_opaque(uint32_t format) {
     return format == TRIERARCH_DRM_FORMAT_XRGB8888 ||
             format == TRIERARCH_DRM_FORMAT_XBGR8888;
+}
+
+/*
+ * Buffer format helpers:
+ *
+ * DMA-BUF:
+ *   buffer->format uses DRM FourCC.
+ *
+ * SHM:
+ *   buffer->format uses wl_shm format values.
+ *
+ * On little-endian Android:
+ *   ARGB8888 memory = B,G,R,A
+ *   XRGB8888 memory = B,G,R,X
+ *
+ * GL_RGBA upload reads memory as R,G,B,A, so SHM ARGB/XRGB
+ * requires red/blue swizzle. XRGB must also force alpha to 1.
+ */
+static bool buffer_needs_rb_swizzle(const struct shm_buffer *buffer) {
+    if (!buffer) return false;
+
+    if (buffer->dmabuf)
+        return format_needs_rb_swizzle(buffer->format);
+
+    return buffer->format == WL_SHM_FORMAT_ARGB8888 ||
+            buffer->format == WL_SHM_FORMAT_XRGB8888;
+}
+
+static bool buffer_is_opaque(const struct shm_buffer *buffer) {
+    if (!buffer) return false;
+
+    if (buffer->dmabuf)
+        return format_is_opaque(buffer->format);
+
+    return buffer->format == WL_SHM_FORMAT_XRGB8888;
 }
 
 /* mmap alone does not establish CPU/GPU ownership of a dma-buf.  The guest
@@ -729,8 +768,23 @@ static void draw_surface(struct renderer_context *renderer,
             dmabuf_end_cpu_read(buffer);
         /* XRGB has no alpha channel. ARGB must retain its alpha: cursor images
          * rely on transparent pixels around the visible pointer shape. */
-        swizzle = format_needs_rb_swizzle(buffer->format) ? 1.0f : 0.0f;
-        opaque = format_is_opaque(buffer->format) ? 1.0f : 0.0f;
+        /*
+         * IMPORTANT:
+         * Select format interpretation from the actual buffer type.
+         * SHM uses wl_shm format IDs; DMA-BUF uses DRM FourCC.
+         */
+        swizzle = buffer_needs_rb_swizzle(buffer) ? 1.0f : 0.0f;
+        opaque = buffer_is_opaque(buffer) ? 1.0f : 0.0f;
+
+        static unsigned int format_trace_count;
+        if (format_trace_count++ < 12) {
+            LOGI("pixel format mapping type=%s format=0x%x "
+                    "swizzle=%d opaque=%d path=cpu",
+                    buffer->dmabuf ? "dmabuf" : "shm",
+                    buffer->format,
+                    swizzle > 0.5f ? 1 : 0,
+                    opaque > 0.5f ? 1 : 0);
+        }
     }
     if (image == EGL_NO_IMAGE_KHR && !buffer->data) {
         static unsigned int unavailable_buffer_count;
