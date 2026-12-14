@@ -114,6 +114,16 @@ class WaylandActivity : ComponentActivity() {
                                         currentPointerMode = PointerMode.TOUCHSCREEN
                                         waylandSurface.setPointerMode(currentPointerMode)
                                     }
+                                ),
+                                // CONTEXT NOTE:
+                                // Satellite pengaturan compositor dipisahkan ke FloatingSettingWayland.
+                                FloatingMenuAction(
+                                     id = "wayland-settings",
+                                     icon = android.R.drawable.ic_menu_preferences,
+                                     contentDescription = "Wayland Settings",
+                                     onClick = {
+                                         FloatingSettingWayland.show(context)
+                                    }
                                  )
                               )
                            )
