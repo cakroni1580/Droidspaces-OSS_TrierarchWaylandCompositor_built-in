@@ -11,6 +11,10 @@ object RendererSettingWayland {
 
     private const val PREFS_NAME = "wayland_runtime_settings"
     private const val KEY_GRAPHICS_RENDERER = "graphics_renderer"
+    private const val KEY_RENDERER_ENVIRONMENT = "renderer_environment"
+
+    private const val ENV_BEGIN = "# BEGIN DROIDSPACES TRIERARCH RENDERER"
+    private const val ENV_END = "# END DROIDSPACES TRIERARCH RENDERER"
 
     const val RENDERER_AUTO = "auto"
     const val RENDERER_LLVMPIPE = "llvmpipe"
@@ -79,26 +83,61 @@ object RendererSettingWayland {
             ?: RENDERER_AUTO
     }
 
-    @JvmStatic
+    JvmStatic
     fun saveRenderer(context: Context, renderer: String) {
         require(renderer in supportedRenderers) {
             "Unsupported Trierarch renderer: $renderer"
         }
 
+        val buffer = WaylandBridge.savedBufferMode(context)
+
+        // CONTEXT NOTE:
+        // Renderer preference dan hasil environment disimpan bersama.
+        // Tidak ada lagi penulisan renderer environment ke .env container.
         preferences(context).edit()
             .putString(KEY_GRAPHICS_RENDERER, renderer)
+            .putString(
+                KEY_RENDERER_ENVIRONMENT,
+                buildRendererEnvironmentBlock(renderer, buffer)
+            )
             .apply()
     }
 
     /**
-     * Generates guest environment using the selected renderer
-     * and the currently saved Wayland buffer mode.
+     * Generates guest environment using saved renderer and buffer mode.
      */
     @JvmStatic
     fun rendererEnvironment(context: Context): List<String> {
-        val renderer = savedRenderer(context)
-        val buffer = WaylandBridge.savedBufferMode(context)
+        return buildRendererEnvironment(
+            renderer = savedRenderer(context),
+            buffer = WaylandBridge.savedBufferMode(context)
+        )
+    }
 
+    /**
+     * CONTEXT NOTE:
+     * Environment disimpan sebagai satu string di SharedPreferences.
+     * Marker dipertahankan sebagai pembatas konfigurasi renderer.
+     */
+    private fun buildRendererEnvironmentBlock(
+        renderer: String,
+        buffer: String
+    ): String {
+        return buildString {
+            appendLine(ENV_BEGIN)
+
+            buildRendererEnvironment(renderer, buffer).forEach {
+                appendLine(it)
+            }
+
+            append(ENV_END)
+        }
+    }
+
+    private fun buildRendererEnvironment(
+       renderer: String,
+        buffer: String
+    ): List<String> {
         return buildList {
             add("TRIERARCH_RENDERER=$renderer")
             add("TRIERARCH_BUFFER=$buffer")
@@ -119,7 +158,7 @@ object RendererSettingWayland {
                         add("LD_PRELOAD=$VIRGL_GBM_SHIM")
                     }
                 }
-
+   
                 RENDERER_VENUS -> {
                     add("TRIERARCH_TVG_SOCKET=$VIRGL_SOCKET")
                     add("VN_DEBUG=vtest")
@@ -141,58 +180,22 @@ object RendererSettingWayland {
                 add("KWIN_COMPOSE=Q")
                 add("WLR_RENDERER=pixman")
             }
-        }
+        }    
     }
 
+    /**
+     * Memperbarui environment ketika buffer mode berubah.
+     */
     @JvmStatic
-    fun mergeRendererEnvironment(
-        context: Context,
-        existing: String
-    ): String {
-        // CONTEXT NOTE:
-        // Hanya isi blok renderer yang boleh diperbarui.
-        // Semua karakter di luar blok dipertahankan persis seperti aslinya.
+    fun syncRendererEnvironment(context: Context) {
+        val renderer = savedRenderer(context)
+        val buffer = WaylandBridge.savedBufferMode(context)
 
-        val beginIndex = existing.indexOf(ENV_BEGIN)
-        val endIndex = if (beginIndex >= 0) {
-            existing.indexOf(ENV_END, beginIndex + ENV_BEGIN.length)
-        } else {
-            -1
-        }
-
-        val generated = rendererEnvironment(context)
-
-        val managedBlock = buildString {
-            appendLine(ENV_BEGIN)
-            generated.forEach { line ->
-                appendLine(line)
-            }
-            append(ENV_END)
-        }
-
-        // Blok lama ditemukan: hanya ganti rentang blok tersebut.
-        if (beginIndex >= 0 && endIndex >= 0) {
-            val endExclusive = endIndex + ENV_END.length
-
-            return existing.substring(0, beginIndex) +
-                managedBlock +
-                existing.substring(endExclusive)
-        }
-
-        // Blok belum ada: tambahkan tanpa mengubah isi sebelumnya.
-        return buildString {
-           append(existing)
-
-           if (existing.isNotEmpty() && !existing.endsWith("\n")) {
-               append('\n')
-           }
-
-           if (existing.isNotEmpty() && !existing.endsWith("\n\n")) {
-               append('\n')
-           }
-
-           append(managedBlock)
-           append('\n')
-       }
-   }
+        preferences(context).edit()
+            .putString(
+                KEY_RENDERER_ENVIRONMENT,
+                buildRendererEnvironmentBlock(renderer, buffer)
+            )
+            .apply()
+    }
 }
