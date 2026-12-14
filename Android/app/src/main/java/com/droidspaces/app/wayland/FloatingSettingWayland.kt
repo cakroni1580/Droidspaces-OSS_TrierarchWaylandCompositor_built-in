@@ -24,6 +24,9 @@ object FloatingSettingWayland {
     fun show(context: Context) {
         val currentMode = WaylandBridge.savedBufferMode(context)
         val currentScale = WaylandBridge.savedDesktopScale(context)
+        // CONTEXT NOTE:
+        // Renderer preference dikelola terpisah dari native host.
+        val currentRenderer = RendererSettingWayland.savedRenderer(context)
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -35,9 +38,32 @@ object FloatingSettingWayland {
             )
         }
 
+        // CONTEXT NOTE:
+        // Renderer selection menghasilkan guest environment variables.
+        // Pilihan ini tidak mengganti renderer EGL/GLES milik Android host.
+        root.addView(TextView(context).apply {
+            text = "Graphics renderer"
+            textSize = 16f
+        })
+
+        val rendererGroup = RadioGroup(context).apply {
+            orientation = RadioGroup.VERTICAL
+        }
+
+        RendererSettingWayland.options.forEachIndexed { index, renderer ->
+           rendererGroup.addView(RadioButton(context).apply {
+               id = ID_RENDERER_BASE + index
+               text = renderer.label
+               isChecked = currentRenderer == renderer.value
+           })
+        }
+
+        root.addView(rendererGroup)
+
         root.addView(TextView(context).apply {
             text = "Buffer mode"
             textSize = 16f
+            setPadding(0, context.dp(16), 0, context.dp(4))
         })
 
         val bufferGroup = RadioGroup(context).apply {
@@ -82,7 +108,7 @@ object FloatingSettingWayland {
             .setTitle("Wayland Settings")
             .setView(root)
             .setNegativeButton("Cancel", null)
-            .setPositiveButton("Apply & Restart") { _, _ ->
+            .setPositiveButton("Apply") { _, _ ->
 
                 val selectedMode = when (bufferGroup.checkedRadioButtonId) {
                     ID_SHM -> WaylandBridge.BUFFER_SHM
@@ -95,27 +121,51 @@ object FloatingSettingWayland {
                     currentScale
                 }
 
-                if (selectedMode == currentMode &&
-                    selectedScale == currentScale
-                ) {
+                val selectedRenderer = RendererSettingWayland.options
+                    .getOrNull(
+                        rendererGroup.checkedRadioButtonId - ID_RENDERER_BASE
+                    )
+                    ?.value ?: currentRenderer
+
+                val rendererChanged = selectedRenderer != currentRenderer
+                val runtimeChanged =
+                    selectedMode != currentMode ||
+                    selectedScale != currentScale
+
+                if (!rendererChanged && !runtimeChanged) {
                     return@setPositiveButton
                 }
 
-                val started = WaylandBridge.restart(
-                    context = context.applicationContext,
-                    bufferMode = selectedMode,
-                    desktopScalePercent = selectedScale
-                )
+                // Simpan renderer secara terpisah.
+                if (rendererChanged) {
+                    RendererSettingWayland.saveRenderer(
+                        context.applicationContext,
+                        selectedRenderer
+                    )
+                }
+
+                // Restart native host hanya jika buffer atau scale berubah.
+                val started = if (runtimeChanged) {
+                    WaylandBridge.restart(
+                        context = context.applicationContext,
+                        bufferMode = selectedMode,
+                        desktopScalePercent = selectedScale
+                    )
+                } else {
+                    true
+                }
 
                 Toast.makeText(
                     context,
                     if (started) {
-                        "Wayland: $selectedMode, $selectedScale%"
+                       "Renderer: $selectedRenderer\n" +
+                           "Buffer: $selectedMode\n" +
+                           "Scale: $selectedScale%"
                     } else {
                         "Wayland restart failed"
-                    },
-                    Toast.LENGTH_LONG
-                ).show()
+                 },
+                 Toast.LENGTH_LONG
+             ).show()
             }
             .show()
     }
@@ -126,4 +176,5 @@ object FloatingSettingWayland {
     private const val ID_DMABUF = 101
     private const val ID_SHM = 102
     private const val ID_SCALE_BASE = 200
+    private const val ID_RENDERER_BASE = 300
 }
