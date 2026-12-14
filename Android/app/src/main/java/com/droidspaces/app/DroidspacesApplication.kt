@@ -6,6 +6,7 @@ import com.topjohnwu.superuser.Shell
 import com.droidspaces.app.util.SystemInfoManager
 import com.droidspaces.app.util.PreferencesManager
 import com.droidspaces.app.wayland.WaylandBridge
+import com.droidspaces.app.wayland.FloatingSettingWayland
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,8 +36,8 @@ class DroidspacesApplication : Application() {
         if (preferences.isWaylandCompositorEnabled) {
             val started = WaylandBridge.start(
                 context = this,
-                bufferMode = WaylandBridge.BUFFER_DMABUF,
-                desktopScalePercent = 100,
+                bufferMode = WaylandBridge.savedBufferMode(this),
+                desktopScalePercent = WaylandBridge.savedDesktopScale(this),
             )
 
             if (!started) {
