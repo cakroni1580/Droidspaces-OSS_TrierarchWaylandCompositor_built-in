@@ -58,7 +58,6 @@ import com.droidspaces.app.util.ContainerConfigState
 import com.droidspaces.app.util.ContainerInfo
 import com.droidspaces.app.util.GatewayErrors
 import com.droidspaces.app.util.MacvlanErrors
-import com.droidspaces.app.wayland.RendererSettingWayland
 
 enum class ConfigPage { Root, Network, Env, Privileged, Mounts, Cores }
 
@@ -156,18 +155,8 @@ fun ContainerConfigHost(
                     selfName = selfName
                 )
                 ConfigPage.Env -> EnvironmentVariablesPage(
-                    // CONTEXT NOTE:
-                    // Gabungkan renderer environment ke draft env container.
-                    // Environment lama yang tidak dikelola RendererSettingWayland
-                    // tetap dipertahankan.
-                    initial = RendererSettingWayland.mergeRendererEnvironment(
-                         context = LocalContext.current,
-                         existing = state.envFileContent
-                    ),
-                    onSave = {
-                        onStateChange(state.copy(envFileContent = it))
-                        close()
-                    },
+                    initial = state.envFileContent,
+                    onSave = { onStateChange(state.copy(envFileContent = it)); close() },
                     onClose = close
                 )
                 ConfigPage.Privileged -> PrivilegedModePage(
