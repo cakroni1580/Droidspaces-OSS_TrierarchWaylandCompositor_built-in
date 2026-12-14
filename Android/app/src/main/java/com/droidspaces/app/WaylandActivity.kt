@@ -17,6 +17,7 @@ import androidx.core.view.WindowInsetsCompat
 import com.droidspaces.app.wayland.FloatingActionMenuView
 import com.droidspaces.app.wayland.FloatingMenuAction
 import com.droidspaces.app.wayland.WaylandSurfaceView
+import com.droidspaces.app.wayland.FloatingSettingWayland
 import com.droidspaces.app.input.PointerMode
 import com.droidspaces.app.ui.theme.DroidspacesTheme
 import com.droidspaces.app.ui.theme.rememberThemeState
