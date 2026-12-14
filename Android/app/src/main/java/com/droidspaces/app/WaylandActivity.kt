@@ -120,8 +120,7 @@ class WaylandActivity : ComponentActivity() {
                                 // Satellite pengaturan compositor dipisahkan ke FloatingSettingWayland.
                                 FloatingMenuAction(
                                      id = "wayland-settings",
-                                     icon = android.R.drawable.ic_shortcut_settings,
-,
+                                     icon = R.drawable.ic_shortcut_settings,
                                      contentDescription = "Wayland Settings",
                                      onClick = {
                                          FloatingSettingWayland.show(context)
