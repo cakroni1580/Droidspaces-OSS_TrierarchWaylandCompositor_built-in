@@ -22,10 +22,10 @@ object RendererSettingWayland {
     private const val ENV_END = "# END DROIDSPACES TRIERARCH RENDERER"
 
     private const val VIRGL_SOCKET =
-        "/tmp/trierarch-wayland/tvgd.sock"
+        "/run/wayland/socket/tvgd.sock"
 
     private const val VIRGL_GBM_SHIM =
-        "/tmp/trierarch-wayland/libgbm-shim.so"
+        "/run/wayland/socket/gbm/libgbm-shim.so"
 
     private val supportedRenderers = setOf(
         RENDERER_AUTO,
@@ -100,46 +100,46 @@ object RendererSettingWayland {
         val buffer = WaylandBridge.savedBufferMode(context)
 
         return buildList {
-            add("export TRIERARCH_RENDERER=$renderer")
-            add("export TRIERARCH_BUFFER=$buffer")
+            add("TRIERARCH_RENDERER=$renderer")
+            add("TRIERARCH_BUFFER=$buffer")
 
             when (renderer) {
                 RENDERER_LLVMPIPE -> {
-                    add("export LIBGL_ALWAYS_SOFTWARE=1")
-                    add("export GALLIUM_DRIVER=llvmpipe")
-                    add("export MESA_LOADER_DRIVER_OVERRIDE=llvmpipe")
+                    add("LIBGL_ALWAYS_SOFTWARE=1")
+                    add("GALLIUM_DRIVER=llvmpipe")
+                    add("MESA_LOADER_DRIVER_OVERRIDE=llvmpipe")
                 }
 
                 RENDERER_VIRGL -> {
-                    add("export LIBGL_ALWAYS_SOFTWARE=1")
-                    add("export GALLIUM_DRIVER=virpipe")
-                    add("export TRIERARCH_TVG_SOCKET=$VIRGL_SOCKET")
+                    add("LIBGL_ALWAYS_SOFTWARE=1")
+                    add("GALLIUM_DRIVER=virpipe")
+                    add("TRIERARCH_TVG_SOCKET=$VIRGL_SOCKET")
 
                     if (buffer == WaylandBridge.BUFFER_DMABUF) {
-                        add("export LD_PRELOAD=$VIRGL_GBM_SHIM")
+                        add("LD_PRELOAD=$VIRGL_GBM_SHIM")
                     }
                 }
 
                 RENDERER_VENUS -> {
-                    add("export TRIERARCH_TVG_SOCKET=$VIRGL_SOCKET")
-                    add("export VN_DEBUG=vtest")
+                    add("TRIERARCH_TVG_SOCKET=$VIRGL_SOCKET")
+                    add("VN_DEBUG=vtest")
                 }
 
                 RENDERER_ADRENO -> {
-                    add("export TURNIP_KMD=kgsl")
-                    add("export FD_FORCE_KGSL=1")
+                    add("TURNIP_KMD=kgsl")
+                    add("FD_FORCE_KGSL=1")
                 }
             }
 
             if (renderer != RENDERER_VIRGL &&
                 renderer != RENDERER_VENUS
             ) {
-                add("export QT_QUICK_BACKEND=software")
+                add("QT_QUICK_BACKEND=software")
             }
 
             if (buffer == WaylandBridge.BUFFER_SHM) {
-                add("export KWIN_COMPOSE=Q")
-                add("export WLR_RENDERER=pixman")
+                add("KWIN_COMPOSE=Q")
+                add("WLR_RENDERER=pixman")
             }
         }
     }
@@ -218,9 +218,14 @@ object RendererSettingWayland {
             generated.add("export LD_PRELOAD=${mergedPreload.joinToString(" ")}")
         }
 
+        // CONTEXT NOTE:
+        // EnvironmentVariablesPage menggunakan format KEY=VALUE.
+        // Jangan gunakan export karena file environment bukan shell script.
         val managedBlock = buildString {
             appendLine(ENV_BEGIN)
-            generated.forEach(::appendLine)
+            generated.forEach { line ->
+                appendLine(line.removePrefix("export "))
+            }
             append(ENV_END)
         }
 
