@@ -25,6 +25,88 @@ object WaylandBridge {
     /** Buffer path the running server was started with, or null when stopped. */
     private var activeBufferMode: String? = null
 
+   // CONTEXT NOTE:
+   // Persistent runtime settings untuk FloatingSettingWayland.
+   // Dipisahkan dari preference posisi floating orb.
+    private const val SETTINGS_PREFS = "wayland_runtime_settings"
+    private const val KEY_BUFFER_MODE = "buffer_mode"
+    private const val KEY_DESKTOP_SCALE = "desktop_scale_percent"
+
+    @JvmStatic
+    fun savedBufferMode(context: Context): String {
+        val prefs = context.applicationContext.getSharedPreferences(
+            SETTINGS_PREFS,
+            Context.MODE_PRIVATE
+        )
+
+         return prefs.getString(KEY_BUFFER_MODE, BUFFER_DMABUF)
+             ?.takeIf { it == BUFFER_SHM || it == BUFFER_DMABUF }
+             ?: BUFFER_DMABUF
+     }
+
+     @JvmStatic
+     fun savedDesktopScale(context: Context): Int {
+         val prefs = context.applicationContext.getSharedPreferences(
+             SETTINGS_PREFS,
+             Context.MODE_PRIVATE
+         )
+
+         return prefs.getInt(KEY_DESKTOP_SCALE, 100)
+             .coerceIn(100, 250)
+     }
+
+     /**
+      * Restart native Wayland server with new runtime configuration.
+      *
+      * CONTEXT NOTE:
+      * Buffer mode dan desktop scale diterapkan saat nativeStart().
+      * Surface lama dipasang kembali melalui lastSurface setelah start berhasil.
+      */
+     @JvmStatic
+     fun restart(
+         context: Context,
+         bufferMode: String,
+         desktopScalePercent: Int,
+     ): Boolean {
+         val app = context.applicationContext
+         val mode = if (bufferMode == BUFFER_SHM) {
+             BUFFER_SHM
+         } else {
+             BUFFER_DMABUF
+         }
+         val scale = desktopScalePercent.coerceIn(100, 250)
+
+         if (isRunning || activeBufferMode != null) {
+             stop()
+         }
+
+         val started = start(
+             context = app,
+             bufferMode = mode,
+             desktopScalePercent = scale,
+         )
+
+         if (started) {
+             app.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE)
+                 .edit()
+                 .putString(KEY_BUFFER_MODE, mode)
+                 .putInt(KEY_DESKTOP_SCALE, scale)
+                 .apply()
+
+             android.util.Log.i(
+                 "TrierarchWayland",
+                 "Runtime settings applied: buffer=$mode scale=$scale%"
+             )
+         } else {
+             android.util.Log.e(
+                 "TrierarchWayland",
+                 "Runtime settings restart failed: buffer=$mode scale=$scale%"
+             )
+         }
+
+         return started
+     }
+
     /** True when the compositor is running. Observed by Compose directly. */
     var isRunning by mutableStateOf(false)
         private set
