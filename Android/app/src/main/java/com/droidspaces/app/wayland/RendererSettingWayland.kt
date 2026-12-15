@@ -132,13 +132,14 @@ object RendererSettingWayland {
                 }
 
                 RENDERER_VIRGL -> {
+                    // CONTEXT NOTE:
+                    // Official Trierarch VirGL guest contract.
+                    // Socket must point to the per-session vtest socket
+                    // exposed through the container bind mount.
                     add("LIBGL_ALWAYS_SOFTWARE=1")
                     add("GALLIUM_DRIVER=virpipe")
-                    add("TRIERARCH_TVG_SOCKET=$VIRGL_SOCKET")
-
-                    if (buffer == WaylandBridge.BUFFER_DMABUF) {
-                        add("LD_PRELOAD=$VIRGL_GBM_SHIM")
-                    }
+                    add("VTEST_SOCKET_NAME=$VIRGL_SOCKET")
+                    add("VTEST_RENDERER_SOCKET_NAME=$VIRGL_SOCKET")
                 }
    
                 RENDERER_VENUS -> {
