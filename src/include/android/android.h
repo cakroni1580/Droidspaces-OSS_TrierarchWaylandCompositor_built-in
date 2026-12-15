@@ -45,7 +45,7 @@
 /* Host-side socket created by libwayland-compositor.so in the app's data dir.
  * The droidspaces binary bind-mounts it into the container's /run/user/0. */
 #define DS_APP_SRC      "/data/data/com.droidspaces.app/files"
-#define DS_APP_DST  "mnt/droidspaces/files"
+#define DS_APP_DST  "run"
 #define DS_WL_APP_SRC DS_APP_SRC "/wayland/runtime"
 #define DS_WL_APP_DST  "run/wayland/runtime"
 #define DS_WL_SRC_SOCKET DS_WL_APP_SRC "/wayland-trierarch"
