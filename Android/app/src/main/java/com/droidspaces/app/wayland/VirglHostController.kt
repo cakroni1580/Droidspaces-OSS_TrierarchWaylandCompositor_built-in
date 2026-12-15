@@ -54,6 +54,18 @@ object VirglHostController {
 
     @Volatile
     private var activeRuntime: HostRuntime? = null
+    /**
+     * CONTEXT NOTE:
+     * Memeriksa apakah proses host VirGL masih hidup.
+     * Digunakan FloatingSettingWayland untuk menghindari
+     * menghentikan server lama ketika restart gagal.
+     */
+    @JvmStatic
+    @Synchronized
+    fun isRunning(): Boolean {
+        val process = serverProcess ?: return false
+        return isProcessAlive(process)
+    }
 
     /**
      * Existing entry point:
