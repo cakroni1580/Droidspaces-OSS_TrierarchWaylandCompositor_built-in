@@ -137,13 +137,17 @@ object FloatingSettingWayland {
                 }
 
                 // CONTEXT NOTE:
-                // GBM shim hanya disediakan ketika kombinasi renderer VirGL
-                // dan DMA-BUF dipilih. Tidak ada bind mount atau eksekusi.
-                if (
-                   selectedRenderer == RendererSettingWayland.RENDERER_VIRGL &&
-                   selectedMode == WaylandBridge.BUFFER_DMABUF
-                ) {
-                   GbmShimRuntime.prepare(context.applicationContext)
+                // Deployment payload dilakukan saat Apply.
+                // VirGL binary dan shared library disediakan ketika renderer VirGL dipilih.
+                // GBM shim disediakan hanya untuk kombinasi VirGL + DMA-BUF.
+                // Tidak ada binary execution, JNI loading, atau bind mount.
+
+                if (selectedRenderer == RendererSettingWayland.RENDERER_VIRGL) {
+                    VirglHostController.prepare(context.applicationContext)
+
+                    if (selectedMode == WaylandBridge.BUFFER_DMABUF) {
+                        GbmShimRuntime.prepare(context.applicationContext)
+                    }
                 }
 
                 // Simpan renderer secara terpisah.
