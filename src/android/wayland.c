@@ -16,6 +16,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <sys/mount.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 /*
  * Context:
@@ -43,6 +48,291 @@ static char *ds_trim(char *str) {
 
     return str;
 }
+
+/*
+ * CONTEXT NOTE:
+ * VirGL payload is already available through DS_APP_DST.
+ *
+ * This code does not extract APK assets, copy files, or execute
+ * binaries. It only bind-mounts the existing payload into the
+ * Wayland runtime when graphics_renderer == "virgl".
+ */
+
+#define DS_VIRGL_SOURCE DS_APP_DST "/virgl"
+#define DS_VIRGL_RUNTIME "run/wayland/socket"
+
+typedef struct {
+    const char *source;
+    const char *destination;
+} ds_virgl_mount_entry;
+
+static const ds_virgl_mount_entry ds_virgl_mounts[] = {
+    {
+        "bin/virgl_test_server_android",
+        "bin/virgl_test_server_android"
+    },
+    {
+        "bin/virgl_render_server",
+        "bin/virgl_render_server"
+    },
+    {
+        "lib/libvirglrenderer.so",
+        "lib/libvirglrenderer.so"
+    },
+    {
+        "lib/libepoxy.so",
+        "lib/libepoxy.so"
+    },
+    {
+        "angle/vulkan/libEGL_angle.so",
+        "angle/vulkan/libEGL_angle.so"
+    },
+    {
+        "angle/vulkan/libGLESv1_CM_angle.so",
+        "angle/vulkan/libGLESv1_CM_angle.so"
+    },
+    {
+        "angle/vulkan/libGLESv2_angle.so",
+        "angle/vulkan/libGLESv2_angle.so"
+    },
+    {
+        "angle/vulkan/libfeature_support_angle.so",
+        "angle/vulkan/libfeature_support_angle.so"
+    }
+};
+
+/*
+ * Read the actual graphics_renderer preference.
+ *
+ * Return:
+ *   1 = virgl
+ *   0 = another renderer
+ *  -1 = preference unavailable or invalid
+ */
+static int ds_is_virgl_renderer_selected(void) {
+    FILE *file = fopen(DS_RENDERER_PREFS_XML, "r");
+
+    if (!file) {
+        ds_warn("[Wayland][VirGL] cannot open renderer preferences: %s",
+                strerror(errno));
+        return -1;
+    }
+
+    char xml[DS_RENDERER_XML_MAX];
+
+    size_t length = fread(xml, 1, sizeof(xml) - 1, file);
+    int read_error = ferror(file);
+    int extra = fgetc(file);
+
+    fclose(file);
+
+    if (read_error || extra != EOF) {
+        ds_warn("[Wayland][VirGL] invalid or oversized preferences XML");
+        return -1;
+    }
+
+    xml[length] = '\0';
+
+    const char *tag =
+        "<string name=\"graphics_renderer\">";
+
+    char *content = strstr(xml, tag);
+
+    if (!content) {
+        ds_warn("[Wayland][VirGL] graphics_renderer preference not found");
+        return -1;
+    }
+
+    content += strlen(tag);
+
+    char *end = strstr(content, "</string>");
+
+    if (!end) {
+        ds_warn("[Wayland][VirGL] graphics_renderer XML entry incomplete");
+        return -1;
+    }
+
+    *end = '\0';
+
+    char *renderer = ds_trim(content);
+
+    int enabled = strcmp(renderer, "virgl") == 0;
+
+    ds_log("[Wayland][VirGL] selected renderer: %s", renderer);
+
+    return enabled ? 1 : 0;
+}
+
+/*
+ * Unmount only destinations owned by the VirGL deployment.
+ *
+ * These mountpoints are dedicated to the VirGL payload.
+ */
+static void ds_unmount_virgl_payload(void) {
+    for (size_t i = 0;
+         i < sizeof(ds_virgl_mounts) / sizeof(ds_virgl_mounts[0]);
+         i++) {
+
+        char destination[PATH_MAX];
+
+        int len = snprintf(
+            destination,
+            sizeof(destination),
+            "%s/%s",
+            DS_VIRGL_RUNTIME,
+            ds_virgl_mounts[i].destination
+        );
+
+        if (len < 0 || (size_t)len >= sizeof(destination))
+            continue;
+
+        if (umount2(destination, MNT_DETACH) == 0) {
+            ds_log("[Wayland][VirGL] unmounted: %s", destination);
+        } else if (errno != EINVAL && errno != ENOENT) {
+            ds_warn("[Wayland][VirGL] unmount failed: %s: %s",
+                    destination, strerror(errno));
+        }
+    }
+}
+
+/*
+ * Bind one existing source file to its runtime destination.
+ *
+ * Destination placeholder files are created before MS_BIND because
+ * Linux requires the target of a file bind mount to exist.
+ */
+static int ds_bind_virgl_file(
+    const char *source_relative,
+    const char *destination_relative
+) {
+    char source[PATH_MAX];
+    char destination[PATH_MAX];
+
+    int source_len = snprintf(
+        source,
+        sizeof(source),
+        "%s/%s",
+        DS_VIRGL_SOURCE,
+        source_relative
+    );
+
+    int destination_len = snprintf(
+        destination,
+        sizeof(destination),
+        "%s/%s",
+        DS_VIRGL_RUNTIME,
+        destination_relative
+    );
+
+    if (source_len < 0 ||
+        (size_t)source_len >= sizeof(source) ||
+        destination_len < 0 ||
+        (size_t)destination_len >= sizeof(destination)) {
+        ds_warn("[Wayland][VirGL] payload path exceeds PATH_MAX");
+        return -1;
+    }
+
+    struct stat source_st;
+
+    if (lstat(source, &source_st) < 0 ||
+        !S_ISREG(source_st.st_mode)) {
+        ds_warn("[Wayland][VirGL] source file unavailable: %s",
+                source);
+        return -1;
+    }
+
+    int fd = open(
+        destination,
+        O_CREAT | O_WRONLY | O_CLOEXEC | O_NOFOLLOW,
+        source_st.st_mode & 0777
+    );
+
+    if (fd < 0) {
+        ds_warn("[Wayland][VirGL] cannot prepare mountpoint %s: %s",
+                destination, strerror(errno));
+        return -1;
+    }
+
+    struct stat destination_st;
+
+    if (fstat(fd, &destination_st) < 0 ||
+        !S_ISREG(destination_st.st_mode)) {
+        ds_warn("[Wayland][VirGL] invalid file mountpoint: %s",
+                destination);
+        close(fd);
+        return -1;
+    }
+
+    close(fd);
+
+    if (mount(source, destination, NULL, MS_BIND, NULL) < 0) {
+        ds_warn("[Wayland][VirGL] bind mount failed: %s -> %s: %s",
+                source, destination, strerror(errno));
+        return -1;
+    }
+
+    ds_log("[Wayland][VirGL] bind mounted: %s -> %s",
+           source, destination);
+
+    return 0;
+}
+
+/*
+ * Deploy VirGL payload according to graphics_renderer.
+ *
+ * No process execution occurs here.
+ */
+static int ds_setup_virgl_payload(void) {
+    int selected = ds_is_virgl_renderer_selected();
+
+    if (selected != 1) {
+        /*
+         * CONTEXT NOTE:
+         * VirGL payload must not remain mounted when another renderer
+         * is selected or when the preference cannot be validated.
+         */
+        ds_unmount_virgl_payload();
+
+        ds_log("[Wayland][VirGL] deployment skipped");
+        return 0;
+    }
+
+    /*
+     * Remove previous mounts before preparing a fresh deployment.
+     * This avoids stacking duplicate bind mounts on repeated setup.
+     */
+    ds_unmount_virgl_payload();
+
+    if (mkdir_p(DS_VIRGL_RUNTIME "/bin", 0755) < 0 ||
+        mkdir_p(DS_VIRGL_RUNTIME "/lib", 0755) < 0 ||
+        mkdir_p(DS_VIRGL_RUNTIME "/angle/vulkan", 0755) < 0) {
+
+        ds_warn("[Wayland][VirGL] failed to create runtime directories");
+        return -1;
+    }
+
+    const size_t count =
+        sizeof(ds_virgl_mounts) / sizeof(ds_virgl_mounts[0]);
+
+    for (size_t i = 0; i < count; i++) {
+        if (ds_bind_virgl_file(
+                ds_virgl_mounts[i].source,
+                ds_virgl_mounts[i].destination
+            ) < 0) {
+
+            ds_warn("[Wayland][VirGL] deployment incomplete; rolling back");
+
+            ds_unmount_virgl_payload();
+            return -1;
+        }
+    }
+
+    ds_log("[Wayland][VirGL] payload deployment completed: %zu files",
+           count);
+
+    return 0;
+}
+
 
 /*
  * Decode XML entities produced by Android SharedPreferences.
@@ -369,14 +659,16 @@ int ds_setup_wayland_socket(void) {
   setenv("WAYLAND_DISPLAY", "/run/wayland/wayland-trierarch", 1);
   setenv("KWIN_COMPOSE", "Q", 1);
   setenv("KWIN_OPENGL_INTERFACE", "egl", 1);
-  setenv("LIBGL_ALWAYS_SOFTWARE", "0", 1);
   setenv("WLR_BACKENDS", "wayland", 1);
-  setenv("WLR_RENDERER", "pixman", 1);
   /*
    * Load Android renderer preferences after default environment.
    * Failure is non-fatal: existing Wayland defaults remain active.
    */
   ds_load_renderer_environment();
+  if (ds_setup_virgl_payload() < 0) {
+    ds_warn("[Wayland][VirGL] required payload deployment failed");
+    return -1;
+  }
 
   ds_log("[Wayland] WAYLAND_DISPLAY=/run/wayland/wayland-trierarch");
 
