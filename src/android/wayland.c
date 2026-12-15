@@ -338,10 +338,6 @@ int ds_setup_wayland_socket(void) {
   setenv("LIBGL_ALWAYS_SOFTWARE", "0", 1);
   setenv("WLR_BACKENDS", "wayland", 1);
   setenv("WLR_RENDERER", "pixman", 1);
-  setenv("DISABLE_RTKIT", "1", 1);
-  setenv("GALLIUM_DRIVER", "freedreno", 1);
-  setenv("MESA_LOADER_DRIVER_OVERRIDE", "kgsl", 1);
-
   /*
    * Load Android renderer preferences after default environment.
    * Failure is non-fatal: existing Wayland defaults remain active.
