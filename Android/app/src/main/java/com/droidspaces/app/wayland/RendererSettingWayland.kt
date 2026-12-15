@@ -85,34 +85,12 @@ object RendererSettingWayland {
             .apply()
     }
     /**
-     * CONTEXT NOTE:
-     * Menyiapkan binary dan shared library VirGL ketika environment
-     * renderer VirGL diminta.
-     *
-     * Hanya mengekstrak payload ke app-private storage.
-     * Tidak menjalankan binary dan tidak melakukan JNI loading.
-     */
-    private fun prepareRendererPayload(
-        context: Context,
-        renderer: String
-    ) {
-        if (renderer == RENDERER_VIRGL) {
-            VirglHostController.prepare(context.applicationContext)
-        }
-    }
-
-    /**
      * Generates guest environment using saved renderer and buffer mode.
      */
     @JvmStatic
     fun rendererEnvironment(context: Context): List<String> {
        val renderer = savedRenderer(context)
        val buffer = WaylandBridge.savedBufferMode(context)
-
-       // CONTEXT NOTE:
-       // Pastikan payload tersedia sebelum environment guest digunakan.
-       prepareRendererPayload(context, renderer)
-
        return buildRendererEnvironment(
            renderer = renderer,
            buffer = buffer
@@ -209,11 +187,6 @@ object RendererSettingWayland {
    fun savedRendererEnvironment(context: Context): String {
        val renderer = savedRenderer(context)
        val buffer = WaylandBridge.savedBufferMode(context)
-
-       // CONTEXT NOTE:
-       // Deployment tetap dilakukan meskipun environment sudah tersimpan.
-       prepareRendererPayload(context, renderer)
-
        val prefs = preferences(context)
 
        return prefs.getString(KEY_RENDERER_ENVIRONMENT, null)
