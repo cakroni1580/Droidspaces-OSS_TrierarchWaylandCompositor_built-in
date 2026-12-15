@@ -26,6 +26,15 @@ object VirglHostController {
         "libGLESv2_angle.so",
         "libfeature_support_angle.so"
     )
+    /**
+     * CONTEXT NOTE:
+     * Menyiapkan seluruh payload VirGL agar tersedia untuk runtime Droidspaces.
+     * Tidak menjalankan binary maupun memuat library ke proses Android.
+     */
+    @JvmStatic
+    fun prepareVirglPayload(context: Context): VirglHostController.HostRuntime {
+        return VirglHostController.prepare(context)
+    }
 
     /**
      * Extracts VirGL payload and prepares runtime directory.
