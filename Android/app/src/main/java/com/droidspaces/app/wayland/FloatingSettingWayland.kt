@@ -136,11 +136,21 @@ object FloatingSettingWayland {
                     return@setPositiveButton
                 }
 
+                // CONTEXT NOTE:
+                // GBM shim hanya disediakan ketika kombinasi renderer VirGL
+                // dan DMA-BUF dipilih. Tidak ada bind mount atau eksekusi.
+                if (
+                   selectedRenderer == RendererSettingWayland.RENDERER_VIRGL &&
+                   selectedMode == WaylandBridge.BUFFER_DMABUF
+                ) {
+                   GbmShimRuntime.prepare(context.applicationContext)
+                }
+
                 // Simpan renderer secara terpisah.
                 if (rendererChanged) {
                     RendererSettingWayland.saveRenderer(
-                        context.applicationContext,
-                        selectedRenderer
+                         context.applicationContext,
+                         selectedRenderer
                     )
                 }
 
