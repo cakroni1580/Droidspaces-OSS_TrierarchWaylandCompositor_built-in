@@ -166,6 +166,34 @@ static int ds_setup_virgl_runtime(void) {
     }
 
     /*
+     * Context note:
+     * The Android host server must create the primary vtest socket
+     * before the guest runtime is exposed.
+     */
+    char socket_path[PATH_MAX];
+
+    int socket_len = snprintf(
+        socket_path,
+        sizeof(socket_path),
+        "%s/tvgd.sock",
+        DS_VIRGL_RUNTIME_SOURCE
+    );
+
+    if (socket_len < 0 || (size_t)socket_len >= sizeof(socket_path)) {
+        ds_warn("[Wayland][VirGL] socket path exceeds PATH_MAX");
+        return -1;
+    }
+
+    struct stat socket_st;
+
+    if (lstat(socket_path, &socket_st) < 0 ||
+        !S_ISSOCK(socket_st.st_mode)) {
+        ds_warn("[Wayland][VirGL] host vtest socket unavailable: %s",
+                socket_path);
+        return -1;
+    }
+
+    /*
      * Remove an existing mount before creating a fresh one.
      * This prevents duplicate mount stacking on repeated setup.
      */
@@ -379,12 +407,6 @@ static int ds_load_renderer_environment(void) {
      * the existing process environment is preserved.
      */
     ds_clear_renderer_environment();
-    /*
-     * Context note:
-     * Detach the guest-facing VirGL socket directory before
-     * releasing the Android app-files bind mount.
-     */
-    ds_unmount_virgl_runtime();
 
     int applied = 0;
     char *saveptr = NULL;
