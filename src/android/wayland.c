@@ -294,6 +294,12 @@ int ds_setup_wayland_socket(void) {
     ds_log("[Wayland] socket permissions updated to 0666");
   }
 
+  if (mkdir_p("run/wayland", 0777) < 0) {
+      ds_warn("[Wayland] failed to create /run/wayland: %s",
+              strerror(errno));
+  return -1;
+  }
+
   /*
    * Stage the socket into the container.
    * Ownership is intentionally not forced to UID 0.
@@ -301,7 +307,7 @@ int ds_setup_wayland_socket(void) {
   if (ds_bind_mount_socket(DS_WL_SRC_SOCKET,
                           DS_WL_CONTAINER_SOCKET,
                           0, "Wayland") < 0)
-    return -1;
+  return -1;
 
   ds_log("[Wayland] socket staged: %s -> %s",
          DS_WL_SRC_SOCKET, DS_WL_CONTAINER_SOCKET);
