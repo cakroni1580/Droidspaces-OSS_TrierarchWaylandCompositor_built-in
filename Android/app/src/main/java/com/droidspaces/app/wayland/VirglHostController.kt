@@ -1,24 +1,41 @@
+
 package com.droidspaces.app.wayland
 
 import android.content.Context
+import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
 
 /**
  * Context:
- * Handles Android-side VirGL payload deployment only.
+ * Android-side VirGL host process controller.
  *
- * Native host lifecycle is managed by RendererSettingWayland.
- * This class does not invoke NativePtyBridge.
+ * Responsibilities:
+ * 1. Extract VirGL payload from APK assets.
+ * 2. Execute virgl_test_server_android through Android linker64.
+ * 3. Keep the server process alive and supervise its lifecycle.
+ * 4. Expose the runtime directory containing Unix sockets to wayland.c.
+ *
+ * IMPORTANT:
+ * The VirGL binary is executed on Android host, NOT inside Debian.
  */
 object VirglHostController {
 
+    private const val TAG = "VirglHostController"
+
     private const val ASSET_ROOT = "virgl/arm64-v8a"
 
-    data class HostRuntime(
-        val payload: File,
-        val runtime: File
-    )
+    private const val LINKER64 =
+        "/apex/com.android.runtime/bin/linker64"
+
+    private const val SERVER_BINARY =
+        "bin/virgl_test_server_android"
+
+    private const val SOCKET_NAME = "tvgd.sock"
+
+    private const val START_TIMEOUT_MS = 5000L
+
+    private const val STOP_TIMEOUT_MS = 1500L
 
     private val angleLibraries = listOf(
         "libEGL_angle.so",
@@ -26,14 +43,26 @@ object VirglHostController {
         "libGLESv2_angle.so",
         "libfeature_support_angle.so"
     )
+
+    data class HostRuntime(
+        val payload: File,
+        val runtime: File
+    )
+
+    @Volatile
+    private var serverProcess: Process? = null
+
+    @Volatile
+    private var activeRuntime: HostRuntime? = null
+
     /**
-     * CONTEXT NOTE:
-     * Menyiapkan seluruh payload VirGL agar tersedia untuk runtime Droidspaces.
-     * Tidak menjalankan binary maupun memuat library ke proses Android.
+     * Existing entry point:
+     * Prepares payload without starting the host process.
      */
     @JvmStatic
-    fun prepareVirglPayload(context: Context): VirglHostController.HostRuntime {
-        return VirglHostController.prepare(context)
+    @Synchronized
+    fun prepareVirglPayload(context: Context): HostRuntime {
+        return prepare(context)
     }
 
     /**
@@ -57,6 +86,205 @@ object VirglHostController {
             payload = payload,
             runtime = runtime
         )
+    }
+
+    /**
+     * CONTEXT NOTE:
+     * Executes the Android VirGL server directly through linker64.
+     *
+     * --no-fork:
+     * Keeps the server attached to this Process instance so stop()
+     * can supervise and terminate it.
+     *
+     * Do not add --no-virgl here:
+     * That option was used only for the earlier socket-creation test.
+     */
+    @JvmStatic
+    @Synchronized
+    fun start(context: Context): HostRuntime {
+        serverProcess?.let { running ->
+            if (isProcessAlive(running)) {
+                val existing = activeRuntime
+                if (existing != null) {
+                    Log.i(TAG, "VirGL host already running")
+                    return existing
+                }
+
+                stopInternal()
+            }
+        }
+
+        val host = prepare(context)
+
+        val linker = File(LINKER64)
+        check(linker.isFile) {
+            "Android linker64 not found: $LINKER64"
+        }
+
+        val binary = File(host.payload, SERVER_BINARY)
+        check(binary.isFile) {
+            "VirGL server binary not found: ${binary.absolutePath}"
+        }
+
+        // The linker opens the ELF itself; it is not directly exec'd.
+        binary.setReadable(true, true)
+        binary.setExecutable(true, true)
+
+        // Remove only stale sockets owned by this VirGL runtime.
+        listOf(
+            SOCKET_NAME,
+            "present.sock",
+            "release.sock"
+        ).forEach { name ->
+            File(host.runtime, name).delete()
+        }
+
+        val socket = File(host.runtime, SOCKET_NAME)
+        val logFile = File(host.runtime, "virgl-host.log")
+
+        val libraryPaths = listOf(
+            File(host.payload, "lib").absolutePath,
+            File(host.payload, "angle/vulkan").absolutePath,
+            context.applicationInfo.nativeLibraryDir
+        )
+
+        val builder = ProcessBuilder(
+            linker.absolutePath,
+            binary.absolutePath,
+            "--no-fork",
+            "--socket-path",
+            socket.absolutePath
+        )
+
+        builder.directory(host.payload)
+
+        // Keep inherited Android environment and add the payload library paths.
+        builder.environment().apply {
+            val inherited = get("LD_LIBRARY_PATH").orEmpty()
+
+            put(
+                "LD_LIBRARY_PATH",
+                (libraryPaths + inherited)
+                    .filter { it.isNotBlank() }
+                    .joinToString(File.pathSeparator)
+            )
+        }
+
+        builder.redirectErrorStream(true)
+        builder.redirectOutput(logFile)
+
+        Log.i(TAG, "Starting Android VirGL host")
+        Log.i(TAG, "Binary: ${binary.absolutePath}")
+        Log.i(TAG, "Socket: ${socket.absolutePath}")
+        Log.i(TAG, "Library paths: ${libraryPaths.joinToString()}")
+
+        val process = try {
+            builder.start()
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to launch VirGL host", e)
+            throw IllegalStateException(
+                "Unable to launch VirGL host: ${e.message}",
+                e
+            )
+        }
+
+        serverProcess = process
+        activeRuntime = host
+
+        // Wait until the host creates its primary Unix socket.
+        val deadline = System.currentTimeMillis() + START_TIMEOUT_MS
+
+        while (System.currentTimeMillis() < deadline) {
+            if (socket.exists()) {
+                Log.i(TAG, "VirGL socket created: ${socket.absolutePath}")
+                return host
+            }
+
+            if (!isProcessAlive(process)) {
+                val exitCode = getExitCode(process)
+
+                serverProcess = null
+                activeRuntime = null
+
+                Log.e(
+                    TAG,
+                    "VirGL host exited: code=$exitCode, log=${logFile.absolutePath}"
+                )
+
+                throw IllegalStateException(
+                    "VirGL host exited before socket creation. " +
+                        "Exit code=$exitCode. Log: ${logFile.absolutePath}"
+                )
+            }
+
+            Thread.sleep(100)
+        }
+
+        stopInternal()
+
+        throw IllegalStateException(
+            "Timed out waiting for VirGL socket: ${socket.absolutePath}. " +
+                "Check ${logFile.absolutePath}"
+        )
+    }
+
+    /**
+     * Stops the Android-side VirGL host process.
+     */
+    @JvmStatic
+    @Synchronized
+    fun stop() {
+        stopInternal()
+    }
+
+    private fun stopInternal() {
+        val process = serverProcess
+
+        serverProcess = null
+        activeRuntime = null
+
+        if (process == null) {
+            Log.i(TAG, "No VirGL host process to stop")
+            return
+        }
+
+        if (!isProcessAlive(process)) {
+            Log.i(TAG, "VirGL host already exited")
+            return
+        }
+
+        Log.i(TAG, "Stopping VirGL host")
+
+        process.destroy()
+
+        try {
+            if (!process.waitFor(STOP_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                Log.w(TAG, "VirGL host did not stop gracefully; forcing termination")
+                process.destroyForcibly()
+                process.waitFor()
+            }
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            process.destroyForcibly()
+            Log.w(TAG, "Interrupted while stopping VirGL host", e)
+        }
+    }
+
+    private fun isProcessAlive(process: Process): Boolean {
+        return try {
+            process.exitValue()
+            false
+        } catch (_: IllegalThreadStateException) {
+            true
+        }
+    }
+
+    private fun getExitCode(process: Process): Int? {
+        return try {
+            process.exitValue()
+        } catch (_: IllegalThreadStateException) {
+            null
+        }
     }
 
     private fun extractPayload(
