@@ -21,6 +21,7 @@
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <errno.h>
 
 /*
  * Context:
@@ -48,65 +49,23 @@ static char *ds_trim(char *str) {
 
     return str;
 }
-
 /*
  * CONTEXT NOTE:
- * VirGL payload is already available through DS_APP_DST.
+ * VirGL binaries and libraries are deployed and executed by the
+ * Android host controller. wayland.c must never bind those payloads
+ * into Debian.
  *
- * This code does not extract APK assets, copy files, or execute
- * binaries. It only bind-mounts the existing payload into the
- * Wayland runtime when graphics_renderer == "virgl".
+ * Only the host server runtime directory is exposed to the guest.
  */
-
-#define DS_VIRGL_SOURCE DS_APP_DST "/virgl"
-#define DS_VIRGL_RUNTIME "run/wayland/socket"
-
-typedef struct {
-    const char *source;
-    const char *destination;
-} ds_virgl_mount_entry;
-
-static const ds_virgl_mount_entry ds_virgl_mounts[] = {
-    {
-        "bin/virgl_test_server_android",
-        "bin/virgl_test_server_android"
-    },
-    {
-        "bin/virgl_render_server",
-        "bin/virgl_render_server"
-    },
-    {
-        "lib/libvirglrenderer.so",
-        "lib/libvirglrenderer.so"
-    },
-    {
-        "lib/libepoxy.so",
-        "lib/libepoxy.so"
-    },
-    {
-        "angle/vulkan/libEGL_angle.so",
-        "angle/vulkan/libEGL_angle.so"
-    },
-    {
-        "angle/vulkan/libGLESv1_CM_angle.so",
-        "angle/vulkan/libGLESv1_CM_angle.so"
-    },
-    {
-        "angle/vulkan/libGLESv2_angle.so",
-        "angle/vulkan/libGLESv2_angle.so"
-    },
-    {
-        "angle/vulkan/libfeature_support_angle.so",
-        "angle/vulkan/libfeature_support_angle.so"
-    }
-};
+#define DS_VIRGL_RUNTIME_SOURCE DS_APP_DST "/virgl-run"
+#define DS_VIRGL_RUNTIME_TARGET "run/wayland/socket"
 
 /*
- * Read the actual graphics_renderer preference.
+ * Read graphics_renderer directly from Android SharedPreferences.
  *
  * Return:
- *   1 = virgl
- *   0 = another renderer
+ *   1 = virgl selected
+ *   0 = another renderer selected
  *  -1 = preference unavailable or invalid
  */
 static int ds_is_virgl_renderer_selected(void) {
@@ -148,191 +107,103 @@ static int ds_is_virgl_renderer_selected(void) {
     char *end = strstr(content, "</string>");
 
     if (!end) {
-        ds_warn("[Wayland][VirGL] graphics_renderer XML entry incomplete");
+        ds_warn("[Wayland][VirGL] graphics_renderer entry incomplete");
         return -1;
     }
 
     *end = '\0';
 
     char *renderer = ds_trim(content);
-
-    int enabled = strcmp(renderer, "virgl") == 0;
+    int selected = strcmp(renderer, "virgl") == 0;
 
     ds_log("[Wayland][VirGL] selected renderer: %s", renderer);
 
-    return enabled ? 1 : 0;
+    return selected ? 1 : 0;
 }
 
 /*
- * Unmount only destinations owned by the VirGL deployment.
+ * Detach only the VirGL runtime directory mount.
  *
- * These mountpoints are dedicated to the VirGL payload.
+ * This does not stop the Android server. Server lifecycle belongs
+ * to the Android host controller.
  */
-static void ds_unmount_virgl_payload(void) {
-    for (size_t i = 0;
-         i < sizeof(ds_virgl_mounts) / sizeof(ds_virgl_mounts[0]);
-         i++) {
-
-        char destination[PATH_MAX];
-
-        int len = snprintf(
-            destination,
-            sizeof(destination),
-            "%s/%s",
-            DS_VIRGL_RUNTIME,
-            ds_virgl_mounts[i].destination
-        );
-
-        if (len < 0 || (size_t)len >= sizeof(destination))
-            continue;
-
-        if (umount2(destination, MNT_DETACH) == 0) {
-            ds_log("[Wayland][VirGL] unmounted: %s", destination);
-        } else if (errno != EINVAL && errno != ENOENT) {
-            ds_warn("[Wayland][VirGL] unmount failed: %s: %s",
-                    destination, strerror(errno));
-        }
+static void ds_unmount_virgl_runtime(void) {
+    if (umount2(DS_VIRGL_RUNTIME_TARGET, MNT_DETACH) == 0) {
+        ds_log("[Wayland][VirGL] runtime directory unmounted");
+    } else if (errno != EINVAL && errno != ENOENT) {
+        ds_warn("[Wayland][VirGL] runtime unmount failed: %s",
+                strerror(errno));
     }
 }
 
 /*
- * Bind one existing source file to its runtime destination.
+ * Expose the Android-side VirGL server sockets to Debian.
  *
- * Destination placeholder files are created before MS_BIND because
- * Linux requires the target of a file bind mount to exist.
+ * The source directory must already exist. Its contents are created
+ * by the Android host controller, not by the container setup code.
  */
-static int ds_bind_virgl_file(
-    const char *source_relative,
-    const char *destination_relative
-) {
-    char source[PATH_MAX];
-    char destination[PATH_MAX];
-
-    int source_len = snprintf(
-        source,
-        sizeof(source),
-        "%s/%s",
-        DS_VIRGL_SOURCE,
-        source_relative
-    );
-
-    int destination_len = snprintf(
-        destination,
-        sizeof(destination),
-        "%s/%s",
-        DS_VIRGL_RUNTIME,
-        destination_relative
-    );
-
-    if (source_len < 0 ||
-        (size_t)source_len >= sizeof(source) ||
-        destination_len < 0 ||
-        (size_t)destination_len >= sizeof(destination)) {
-        ds_warn("[Wayland][VirGL] payload path exceeds PATH_MAX");
-        return -1;
-    }
-
-    struct stat source_st;
-
-    if (lstat(source, &source_st) < 0 ||
-        !S_ISREG(source_st.st_mode)) {
-        ds_warn("[Wayland][VirGL] source file unavailable: %s",
-                source);
-        return -1;
-    }
-
-    int fd = open(
-        destination,
-        O_CREAT | O_WRONLY | O_CLOEXEC | O_NOFOLLOW,
-        source_st.st_mode & 0777
-    );
-
-    if (fd < 0) {
-        ds_warn("[Wayland][VirGL] cannot prepare mountpoint %s: %s",
-                destination, strerror(errno));
-        return -1;
-    }
-
-    struct stat destination_st;
-
-    if (fstat(fd, &destination_st) < 0 ||
-        !S_ISREG(destination_st.st_mode)) {
-        ds_warn("[Wayland][VirGL] invalid file mountpoint: %s",
-                destination);
-        close(fd);
-        return -1;
-    }
-
-    close(fd);
-
-    if (mount(source, destination, NULL, MS_BIND, NULL) < 0) {
-        ds_warn("[Wayland][VirGL] bind mount failed: %s -> %s: %s",
-                source, destination, strerror(errno));
-        return -1;
-    }
-
-    ds_log("[Wayland][VirGL] bind mounted: %s -> %s",
-           source, destination);
-
-    return 0;
-}
-
-/*
- * Deploy VirGL payload according to graphics_renderer.
- *
- * No process execution occurs here.
- */
-static int ds_setup_virgl_payload(void) {
+static int ds_setup_virgl_runtime(void) {
     int selected = ds_is_virgl_renderer_selected();
 
     if (selected != 1) {
         /*
-         * CONTEXT NOTE:
-         * VirGL payload must not remain mounted when another renderer
-         * is selected or when the preference cannot be validated.
+         * Do not leave an old VirGL mount active after switching
+         * to auto, llvmpipe, venus, or adreno.
          */
-        ds_unmount_virgl_payload();
+        ds_unmount_virgl_runtime();
 
-        ds_log("[Wayland][VirGL] deployment skipped");
+        ds_log("[Wayland][VirGL] runtime mount skipped");
         return 0;
     }
 
-    /*
-     * Remove previous mounts before preparing a fresh deployment.
-     * This avoids stacking duplicate bind mounts on repeated setup.
-     */
-    ds_unmount_virgl_payload();
+    struct stat source_st;
 
-    if (mkdir_p(DS_VIRGL_RUNTIME "/bin", 0755) < 0 ||
-        mkdir_p(DS_VIRGL_RUNTIME "/lib", 0755) < 0 ||
-        mkdir_p(DS_VIRGL_RUNTIME "/angle/vulkan", 0755) < 0) {
-
-        ds_warn("[Wayland][VirGL] failed to create runtime directories");
+    if (stat(DS_VIRGL_RUNTIME_SOURCE, &source_st) < 0 ||
+        !S_ISDIR(source_st.st_mode)) {
+        ds_warn("[Wayland][VirGL] host runtime directory unavailable: %s",
+                DS_VIRGL_RUNTIME_SOURCE);
         return -1;
     }
 
-    const size_t count =
-        sizeof(ds_virgl_mounts) / sizeof(ds_virgl_mounts[0]);
+    /*
+     * Remove an existing mount before creating a fresh one.
+     * This prevents duplicate mount stacking on repeated setup.
+     */
+    ds_unmount_virgl_runtime();
 
-    for (size_t i = 0; i < count; i++) {
-        if (ds_bind_virgl_file(
-                ds_virgl_mounts[i].source,
-                ds_virgl_mounts[i].destination
-            ) < 0) {
-
-            ds_warn("[Wayland][VirGL] deployment incomplete; rolling back");
-
-            ds_unmount_virgl_payload();
-            return -1;
-        }
+    if (mkdir_p(DS_VIRGL_RUNTIME_TARGET, 0777) < 0) {
+        ds_warn("[Wayland][VirGL] cannot create runtime mountpoint: %s",
+                strerror(errno));
+        return -1;
     }
 
-    ds_log("[Wayland][VirGL] payload deployment completed: %zu files",
-           count);
+    if (mount(DS_VIRGL_RUNTIME_SOURCE,
+              DS_VIRGL_RUNTIME_TARGET,
+              NULL,
+              MS_BIND,
+              NULL) < 0) {
+        ds_warn("[Wayland][VirGL] runtime directory bind failed: %s -> %s: %s",
+                DS_VIRGL_RUNTIME_SOURCE,
+                DS_VIRGL_RUNTIME_TARGET,
+                strerror(errno));
+        return -1;
+    }
+
+    struct stat mounted_st;
+
+    if (stat(DS_VIRGL_RUNTIME_TARGET, &mounted_st) < 0 ||
+        !S_ISDIR(mounted_st.st_mode)) {
+        ds_warn("[Wayland][VirGL] mounted runtime directory verification failed");
+        umount2(DS_VIRGL_RUNTIME_TARGET, MNT_DETACH);
+        return -1;
+    }
+
+    ds_log("[Wayland][VirGL] host runtime exposed: %s -> /%s",
+           DS_VIRGL_RUNTIME_SOURCE,
+           DS_VIRGL_RUNTIME_TARGET);
 
     return 0;
 }
-
 
 /*
  * Decode XML entities produced by Android SharedPreferences.
@@ -398,7 +269,6 @@ static int ds_is_renderer_env_key(const char *key) {
         "KWIN_COMPOSE",
         "WLR_RENDERER",
         "QT_QUICK_BACKEND",
-        "LD_PRELOAD",
     };
 
     for (size_t i = 0; i < sizeof(allowed) / sizeof(allowed[0]); i++) {
@@ -509,6 +379,12 @@ static int ds_load_renderer_environment(void) {
      * the existing process environment is preserved.
      */
     ds_clear_renderer_environment();
+    /*
+     * Context note:
+     * Detach the guest-facing VirGL socket directory before
+     * releasing the Android app-files bind mount.
+     */
+    ds_unmount_virgl_runtime();
 
     int applied = 0;
     char *saveptr = NULL;
@@ -665,9 +541,9 @@ int ds_setup_wayland_socket(void) {
    * Failure is non-fatal: existing Wayland defaults remain active.
    */
   ds_load_renderer_environment();
-  if (ds_setup_virgl_payload() < 0) {
-    ds_warn("[Wayland][VirGL] required payload deployment failed");
-    return -1;
+  if (ds_setup_virgl_runtime() < 0) {
+      ds_warn("[Wayland][VirGL] host socket runtime setup failed");
+      return -1;
   }
 
   ds_log("[Wayland] WAYLAND_DISPLAY=/run/wayland/wayland-trierarch");
