@@ -136,51 +136,132 @@ object FloatingSettingWayland {
                     return@setPositiveButton
                 }
 
+                // AFTER
                 // CONTEXT NOTE:
-                // Deployment payload dilakukan saat Apply.
-                // VirGL binary dan shared library disediakan ketika renderer VirGL dipilih.
-                // GBM shim disediakan hanya untuk kombinasi VirGL + DMA-BUF.
-                // Tidak ada binary execution, JNI loading, atau bind mount.
+                // Renderer, buffer, dan scale memengaruhi konfigurasi runtime.
+                // Karena itu semua perubahan tersebut harus melewati restart Wayland.
+                //
+                // VirGL host harus tersedia SEBELUM native Wayland host dimulai,
+                // sebab wayland.c akan memvalidasi dan bind-mount virgl-run/tvgd.sock.
 
-                if (selectedRenderer == RendererSettingWayland.RENDERER_VIRGL) {
-                    VirglHostController.prepare(context.applicationContext)
+                val appContext = context.applicationContext
 
-                    if (selectedMode == WaylandBridge.BUFFER_DMABUF) {
-                        GbmShimRuntime.prepare(context.applicationContext)
-                    }
+                val rendererChanged = selectedRenderer != currentRenderer
+                val runtimeChanged =
+                    selectedMode != currentMode ||
+                    selectedScale != currentScale
+
+                val configurationChanged = rendererChanged || runtimeChanged
+
+                if (!configurationChanged) {
+                    return@setPositiveButton
                 }
 
-                // Simpan renderer secara terpisah.
-                if (rendererChanged) {
-                    RendererSettingWayland.saveRenderer(
-                         context.applicationContext,
-                         selectedRenderer
-                    )
-                }
+                val wasVirglRunning = VirglHostController.isRunning()
+                var virglStartedByThisApply = false
 
-                // Restart native host hanya jika buffer atau scale berubah.
-                val started = if (runtimeChanged) {
-                    WaylandBridge.restart(
-                        context = context.applicationContext,
-                        bufferMode = selectedMode,
-                        desktopScalePercent = selectedScale
-                    )
-                } else {
-                    true
-                }
+                try {
+                     // PHASE 1:
+                     // Siapkan payload dan jalankan Android-side VirGL host.
+                     // start() menunggu tvgd.sock sebelum mengembalikan hasil.
+                     if (selectedRenderer == RendererSettingWayland.RENDERER_VIRGL) {
 
-                Toast.makeText(
-                    context,
-                    if (started) {
-                       "Renderer: $selectedRenderer\n" +
+                        if (selectedMode == WaylandBridge.BUFFER_DMABUF) {
+                            GbmShimRuntime.prepare(appContext)
+                        }
+
+                        if (!wasVirglRunning) {
+                            VirglHostController.start(appContext)
+                            virglStartedByThisApply = true
+                        }
+                     }
+
+                     // PHASE 2:
+                     // Simpan renderer sebelum restart agar wayland.c membaca
+                     // pilihan terbaru ketika native host melakukan setup.
+                     if (rendererChanged) {
+                         RendererSettingWayland.saveRenderer(
+                             appContext,
+                             selectedRenderer
+                         )
+                     }
+
+                     // PHASE 3:
+                     // Renderer change juga wajib restart, bukan hanya buffer/scale.
+                     val started = WaylandBridge.restart(
+                         context = appContext,
+                         bufferMode = selectedMode,
+                         desktopScalePercent = selectedScale
+                     )
+
+                     if (!started) {
+                         // Rollback renderer preference jika native restart gagal.
+                         if (rendererChanged) {
+                             RendererSettingWayland.saveRenderer(
+                                 appContext,
+                                 currentRenderer
+                         )
+                      }
+
+                      // Hanya hentikan server jika proses baru dibuat oleh Apply ini.
+                      if (virglStartedByThisApply) {
+                          VirglHostController.stop()
+                      }
+
+                      Toast.makeText(
+                          context,
+                          "Wayland restart failed. Previous configuration restored.",
+                          Toast.LENGTH_LONG
+                      ).show()
+
+                      return@setPositiveButton
+                   }
+
+                   // PHASE 4:
+                   // Jika berpindah dari VirGL ke renderer lain, server host
+                   // dihentikan setelah restart berhasil.
+                   if (
+                       currentRenderer == RendererSettingWayland.RENDERER_VIRGL &&
+                       selectedRenderer != RendererSettingWayland.RENDERER_VIRGL
+                   ) {
+                       VirglHostController.stop()
+                   }
+
+                   Toast.makeText(
+                       context,
+                           "Renderer: $selectedRenderer\n" +
                            "Buffer: $selectedMode\n" +
-                           "Scale: $selectedScale%"
-                    } else {
-                        "Wayland restart failed"
-                 },
-                 Toast.LENGTH_LONG
-             ).show()
-            }
+                           "Scale: $selectedScale%",
+                       Toast.LENGTH_LONG
+                   ).show()
+
+               } catch (e: Exception) {
+
+                   // Rollback konfigurasi renderer apabila proses persiapan
+                   // atau restart melempar exception.
+                   if (rendererChanged) {
+                       RendererSettingWayland.saveRenderer(
+                           appContext,
+                           currentRenderer
+                       )
+                   }
+
+                   if (virglStartedByThisApply) {
+                        VirglHostController.stop()
+                   }
+
+                   android.util.Log.e(
+                       "FloatingSettingWayland",
+                       "Failed to apply Wayland renderer configuration",
+                       e
+                   )
+
+                   Toast.makeText(
+                       context,
+                       "Failed to apply renderer: ${e.message}",
+                       Toast.LENGTH_LONG
+                   ).show()
+                }
             .show()
     }
 
