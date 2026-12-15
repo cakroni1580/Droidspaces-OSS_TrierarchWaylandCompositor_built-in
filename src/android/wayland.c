@@ -99,6 +99,8 @@ static int ds_is_renderer_env_key(const char *key) {
         "LIBGL_ALWAYS_SOFTWARE",
         "GALLIUM_DRIVER",
         "MESA_LOADER_DRIVER_OVERRIDE",
+        "VTEST_SOCKET_NAME",
+        "VTEST_RENDERER_SOCKET_NAME",
         "TRIERARCH_TVG_SOCKET",
         "VN_DEBUG",
         "TURNIP_KMD",
@@ -118,36 +120,53 @@ static int ds_is_renderer_env_key(const char *key) {
 }
 
 /*
- * LD_PRELOAD is special: preserve any existing preload libraries
- * and append the renderer's additional library instead of replacing
- * the existing value.
+ * CONTEXT NOTE:
+ * RendererSettingWayland owns the complete renderer-managed
+ * environment block. Values are applied exactly as generated.
+ *
+ * Unrelated environment variables are never modified.
  */
 static int ds_set_renderer_env(const char *key, const char *value) {
-    if (strcmp(key, "LD_PRELOAD") == 0) {
-        const char *existing = getenv(key);
+    return setenv(key, value, 1);
+}
+/*
+ * CONTEXT NOTE:
+ * Renderer switching must not inherit stale variables from
+ * a previously selected renderer.
+ *
+ * Only keys owned by RendererSettingWayland are cleared.
+ * All unrelated container environment variables remain intact.
+ */
+static void ds_clear_renderer_environment(void) {
+    static const char *managed[] = {
+        "TRIERARCH_RENDERER",
+        "TRIERARCH_BUFFER",
 
-        if (existing && *existing) {
-            if (strstr(existing, value))
-                return 0;
+        "LIBGL_ALWAYS_SOFTWARE",
+        "GALLIUM_DRIVER",
+        "MESA_LOADER_DRIVER_OVERRIDE",
 
-            char combined[4096];
+        "VTEST_SOCKET_NAME",
+        "VTEST_RENDERER_SOCKET_NAME",
 
-            int len = snprintf(
-                combined, sizeof(combined), "%s:%s", existing, value
-            );
+        "TRIERARCH_TVG_SOCKET",
+        "VN_DEBUG",
 
-            if (len < 0 || (size_t)len >= sizeof(combined))
-                return -1;
+        "TURNIP_KMD",
+        "FD_FORCE_KGSL",
 
-            return setenv(key, combined, 1);
+        "QT_QUICK_BACKEND",
+
+        "KWIN_COMPOSE",
+        "WLR_RENDERER",
+    };
+
+    for (size_t i = 0; i < sizeof(managed) / sizeof(managed[0]); i++) {
+        if (unsetenv(managed[i]) < 0) {
+            ds_warn("[Wayland] failed to clear renderer variable %s: %s",
+                    managed[i], strerror(errno));
         }
     }
-
-    /*
-     * Override only this renderer-managed key.
-     * All unrelated environment variables remain untouched.
-     */
-    return setenv(key, value, 1);
 }
 
 static int ds_load_renderer_environment(void) {
@@ -191,6 +210,15 @@ static int ds_load_renderer_environment(void) {
 
     *end = '\0';
     ds_decode_xml_entities(content);
+    /*
+     * CONTEXT NOTE:
+     * Clear stale renderer variables only after a valid
+     * renderer_environment entry has been located.
+     *
+     * If preferences are unavailable or malformed,
+     * the existing process environment is preserved.
+     */
+    ds_clear_renderer_environment();
 
     int applied = 0;
     char *saveptr = NULL;
