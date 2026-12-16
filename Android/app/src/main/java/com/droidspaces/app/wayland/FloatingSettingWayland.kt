@@ -1,15 +1,7 @@
-
 package com.droidspaces.app.wayland
 
-import android.app.Activity
-import android.app.Dialog
 import android.content.Context
 import android.content.ContextWrapper
-
-import androidx.lifecycle.ViewTreeLifecycleOwner
-import androidx.lifecycle.ViewTreeViewModelStoreOwner
-import androidx.savedstate.ViewTreeSavedStateRegistryOwner
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
 import android.util.Log
@@ -17,6 +9,8 @@ import android.view.Gravity
 import android.view.WindowManager
 import android.widget.Toast
 
+import androidx.activity.ComponentActivity
+import androidx.activity.ComponentDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -31,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -45,21 +40,35 @@ import androidx.compose.ui.unit.sp
  *
  * VirGL server runs on Android host, not Debian guest.
  *
- * All panel surfaces and selection backgrounds use alpha.
+ * Dialog uses ComponentDialog to provide lifecycle,
+ * SavedStateRegistry and ViewModelStore ownership.
  */
 private val WAYLAND_SCALE_VALUES = listOf(
     100, 125, 150, 175, 200, 225, 250
 )
-private fun Context.findActivity(): Activity? {
+
+/**
+ * CONTEXT NOTE:
+ * Resolve ComponentActivity from wrapped Context.
+ *
+ * ComponentDialog requires a ComponentActivity parent.
+ * Do not fall back to applicationContext because it has
+ * no Activity lifecycle.
+ */
+private fun Context.findActivity(): ComponentActivity? {
     var current: Context = this
 
     while (true) {
         when (current) {
-            is Activity -> return current
+            is ComponentActivity -> return current
 
             is ContextWrapper -> {
                 val base = current.baseContext
-                if (base === current) return null
+
+                if (base === current) {
+                    return null
+                }
+
                 current = base
             }
 
@@ -71,54 +80,41 @@ private fun Context.findActivity(): Activity? {
 object FloatingSettingWayland {
 
     private const val TAG = "FloatingSettingWayland"
-    // CONTEXT NOTE:
-    // Dialog decorView menjadi parent lifecycle tree untuk ComposeView.
-    // Owner dipasang pada decorView SEBELUM ComposeView di-attach.
-    // Jangan hanya memasang owner pada ComposeView itu sendiri.
 
+    /**
+     * CONTEXT NOTE:
+     * ComponentDialog owns the lifecycle required by ComposeView.
+     *
+     * No manual ViewTree owner injection is necessary.
+     * ComposeView is attached to ComponentDialog's decor tree.
+     */
     fun show(context: Context) {
         val activity = context.findActivity()
 
-        if (activity == null || activity.isFinishing || activity.isDestroyed) {
-            Log.e(TAG, "Cannot show settings: Activity unavailable")
+        if (
+            activity == null ||
+            activity.isFinishing ||
+            activity.isDestroyed
+        ) {
+            Log.e(
+                TAG,
+                "Cannot show settings: ComponentActivity unavailable"
+            )
             return
         }
 
         val appContext = activity.applicationContext
-        val dialog = Dialog(activity)
+        val dialog = ComponentDialog(activity)
 
         try {
             // CONTEXT NOTE:
-            // Configure the Dialog content and lifecycle tree before first display.
-            // This avoids attaching ComposeView before its lifecycle owners exist.
+            // ComposeView uses ComponentDialog as its Context.
+            // ComponentDialog provides lifecycle and saved-state ownership.
 
-            val window = dialog.window
-                ?: run {
-                   Log.e(TAG, "Dialog window is unavailable")
-                   return
-                }
+            val composeView = ComposeView(dialog).apply {
 
-           val decorView = window.decorView
-
-           ViewTreeLifecycleOwner.set(decorView, activity)
-           ViewTreeSavedStateRegistryOwner.set(decorView, activity)
-           ViewTreeViewModelStoreOwner.set(decorView, activity)
-
-           window.setBackgroundDrawable(
-              ColorDrawable(AndroidColor.TRANSPARENT)
-           )
-
-            window.setLayout(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.WRAP_CONTENT
-            )
-
-             window.setGravity(Gravity.BOTTOM)
-             window.setDimAmount(0f)
-
-             val composeView = ComposeView(activity).apply {
                 setViewCompositionStrategy(
-                   ViewCompositionStrategy.DisposeOnDetachedFromWindow
+                    ViewCompositionStrategy.DisposeOnDetachedFromWindow
                 )
 
                 setContent {
@@ -126,35 +122,73 @@ object FloatingSettingWayland {
                         WaylandSettingsContent(
                             currentRenderer =
                                 RendererSettingWayland.savedRenderer(appContext),
+
                             currentMode =
                                 WaylandBridge.savedBufferMode(appContext),
+
                             currentScale =
                                 WaylandBridge.savedDesktopScale(appContext),
+
                             onDismiss = {
-                               dialog.dismiss()
-                         },
-                         onApply = { renderer, mode, scale ->
-                            applySettings(
-                                context = activity,
-                                appContext = appContext,
-                                renderer = renderer,
-                                mode = mode,
-                                scale = scale
-                            )
-                            dialog.dismiss()
-                        }
-                    )
+                                dialog.dismiss()
+                            },
+
+                            onApply = { renderer, mode, scale ->
+
+                                applySettings(
+                                    context = activity,
+                                    appContext = appContext,
+                                    renderer = renderer,
+                                    mode = mode,
+                                    scale = scale
+                                )
+
+                                dialog.dismiss()
+                            }
+                        )
+                    }
                 }
             }
-        }
 
-        dialog.setContentView(composeView)
-        dialog.show()
+            dialog.setContentView(composeView)
 
-        Log.i(TAG, "Wayland settings dialog displayed")
+            dialog.window?.apply {
+
+                setBackgroundDrawable(
+                    ColorDrawable(AndroidColor.TRANSPARENT)
+                )
+
+                setLayout(
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT
+                )
+
+                setGravity(Gravity.BOTTOM)
+                setDimAmount(0f)
+            }
+
+            dialog.show()
+
+            // WindowManager may reset dimensions during show().
+            // Reapply the intended bottom-sheet dimensions.
+            dialog.window?.setLayout(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.WRAP_CONTENT
+            )
+
+            Log.i(
+                TAG,
+                "Wayland settings dialog displayed"
+            )
 
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to create Wayland settings dialog", e)
+
+            Log.e(
+                TAG,
+                "Failed to create Wayland settings dialog",
+                e
+            )
+
             dialog.dismiss()
         }
     }
@@ -187,7 +221,9 @@ object FloatingSettingWayland {
         val runtimeChanged =
             mode != currentMode || scale != currentScale
 
-        if (!rendererChanged && !runtimeChanged) return
+        if (!rendererChanged && !runtimeChanged) {
+            return
+        }
 
         val wasVirglRunning =
             VirglHostController.isRunning()
@@ -249,7 +285,7 @@ object FloatingSettingWayland {
             }
 
             // PHASE 4:
-            // Stop VirGL after successful switch.
+            // Stop VirGL only after successful switch.
             if (
                 currentRenderer == "virgl" &&
                 renderer != "virgl"
