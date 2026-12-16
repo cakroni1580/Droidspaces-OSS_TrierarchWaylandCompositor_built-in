@@ -111,7 +111,7 @@ object FloatingSettingWayland {
             // ComposeView uses ComponentDialog as its Context.
             // ComponentDialog provides lifecycle and saved-state ownership.
 
-            val composeView = ComposeView(dialog).apply {
+            val composeView = ComposeView(activity).apply {
 
                 setViewCompositionStrategy(
                     ViewCompositionStrategy.DisposeOnDetachedFromWindow
