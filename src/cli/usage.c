@@ -93,9 +93,13 @@ void print_usage(void) {
       "      --gpu                 Enable GPU acceleration nodes\n"
       "  -X, --x11                 Bridge host X11 display into the container\n"
       "      --anland              Embed the anland display daemon "
+      "      --wayland             Bridge Wayland compositor socket into container "
       "(Android)\n"
       "      --virgl               Configure VirGL 3D acceleration support\n"
       "      --pulse-audio         Configure PulseAudio sound server "
+      "(Android)\n\n"
+
+      "      --wayland             Bridge Wayland compositor socket into container "
       "support\n\n");
 
   printf(C_BOLD "Options (Resource Limits):" C_RESET "\n"

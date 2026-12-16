@@ -73,6 +73,7 @@ jobs:
           /github/home/.gradle/wrapper
         key: gradle-${{ hashFiles('Android/**/*.gradle*', 'Android/gradle/wrapper/gradle-wrapper.properties') }}
         restore-keys: gradle-
+        submodules: recursive
 
     # One version, DS_VERSION in droidspaces.h. A tag must match it, so a
     # forgotten `make bump` fails here instead of shipping. A manual run for a
@@ -92,7 +93,17 @@ jobs:
       run: |
         sh scripts/debian-musl-cross.sh
         apt-get install -y --no-install-recommends openjdk-21-jdk-headless sdkmanager
-        sdkmanager --install "platforms;android-36" "build-tools;35.0.0"
+        # Accept Android SDK and NDK licenses.
+        set +o pipefail
+        yes | sdkmanager --licenses
+        LICENSE_STATUS=${PIPESTATUS[1]}
+        set -o pipefail
+
+        if [ "$LICENSE_STATUS" -ne 0 ]; then
+          echo "Android SDK license acceptance failed"
+          exit "$LICENSE_STATUS"
+        fi
+        sdkmanager --install "platforms;android-36" "build-tools;35.0.0" "ndk;27.0.12077973"
 
     # Gradle's buildBackend makes the four phone arches again later, which is a
     # no-op once this has built them
@@ -114,7 +125,7 @@ jobs:
         elif [ -n "$TAG" ]; then
           echo "Releases are signed with the release key: set RELEASE_KEYSTORE and KEYSTORE_PASSWORD"; exit 1
         fi
-
+    
     # The secrets come in through the environment, so the shell never parses
     # their text, and each is passed only when set: an empty -P would replace
     # gradle's default alias and key password with nothing

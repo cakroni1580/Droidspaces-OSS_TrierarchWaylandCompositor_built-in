@@ -54,6 +54,8 @@ import com.droidspaces.app.ui.theme.rememberThemeState
 import com.droidspaces.app.ui.viewmodel.AppStateViewModel
 import com.droidspaces.app.util.PreferencesManager
 import com.droidspaces.app.util.LocaleHelper
+import com.droidspaces.app.util.Constants
+import com.droidspaces.app.wayland.WaylandBridge
 import com.droidspaces.app.util.ContributorManager
 import android.graphics.BitmapFactory
 import android.util.Base64
@@ -119,6 +121,11 @@ fun SettingsScreen(
         .collectAsStateWithLifecycle(initialValue = prefsManager.isSymlinkEnabled)
     val treatAs64Bit by prefsManager.treatAs64BitFlow
         .collectAsStateWithLifecycle(initialValue = prefsManager.treatAs64Bit)
+   // Wayland compositor preference.
+   // This represents the desired state, not the compositor's runtime state.
+   var isWaylandEnabled by remember {
+       mutableStateOf(prefsManager.isWaylandCompositorEnabled)
+   }
 
     // Listen for locale changes and sync daemon mode from disk
     LaunchedEffect(Unit) {
@@ -188,6 +195,39 @@ fun SettingsScreen(
                         scope.launch { prefsManager.setDaemonModeEnabled(checked) }
                     }
                 )
+
+                // Wayland Compositor Toggle (ARM64 only)
+                if (Constants.isArm64) {
+                GroupDivider()
+
+                val isWaylandRunning = WaylandBridge.isRunning
+
+                SwitchItem(
+                  icon = Icons.Default.DesktopWindows,
+                  title = context.getString(R.string.wayland_compositor),
+                  summary = if (isWaylandRunning) {
+                      "Wayland compositor is running"
+                  } else {
+                      context.getString(R.string.wayland_compositor_stopped)
+                },
+                checked = isWaylandEnabled,
+                enabled = isRootAvailable,
+                onCheckedChange = { checked ->
+                    isWaylandEnabled = checked
+                    prefsManager.isWaylandCompositorEnabled = checked
+
+                   if (checked) {
+                       WaylandBridge.start(
+                           context,
+                           WaylandBridge.BUFFER_DMABUF,
+                           100
+                      )
+                   } else {
+                           WaylandBridge.stop()
+                          }
+                      }
+                   )
+                }
 
                 GroupDivider()
 

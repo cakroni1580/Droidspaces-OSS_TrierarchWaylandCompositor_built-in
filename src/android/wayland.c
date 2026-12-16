@@ -1,0 +1,742 @@
+/*
+ * Droidspaces v7 - Wayland compositor socket integration
+ *
+ * Bridges the Android compositor socket directly into the container.
+ * Enables read/write access for root and regular container users.
+ *
+ * Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#define _GNU_SOURCE
+#include "droidspaces.h"
+
+#include "internal.h"
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <sys/mount.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <errno.h>
+
+/*
+ * Context:
+ * Renderer environment is stored by Android SharedPreferences in:
+ * /data/data/com.droidspaces.app/shared_prefs/
+ * wayland_runtime_settings.xml
+ *
+ * Read only the renderer_environment string. Do not replace the
+ * existing Wayland/container environment with a new environment.
+ */
+
+#define DS_RENDERER_PREFS_XML \
+    "/data/data/com.droidspaces.app/shared_prefs/wayland_runtime_settings.xml"
+
+#define DS_RENDERER_XML_MAX (64 * 1024)
+
+static char *ds_trim(char *str) {
+    while (*str && isspace((unsigned char)*str))
+        str++;
+
+    char *end = str + strlen(str);
+
+    while (end > str && isspace((unsigned char)end[-1]))
+        *--end = '\0';
+
+    return str;
+}
+/*
+ * CONTEXT NOTE:
+ * VirGL binaries and libraries are deployed and executed by the
+ * Android host controller. wayland.c must never bind those payloads
+ * into Debian.
+ *
+ * Only the host server runtime directory is exposed to the guest.
+ */
+#define DS_VIRGL_RUNTIME_SOURCE DS_APP_DST "/virgl-run"
+#define DS_VIRGL_RUNTIME_TARGET "run/wayland/socket"
+#define DS_IME_RUNTIME_SOURCE DS_APP_DST "/wayland/runtime/ime"
+#define DS_IME_RUNTIME_TARGET "run/wayland/ime"
+
+#define DS_IME_BRIDGE_NAME "trierarch-wayland-ime-bridge"
+#define DS_DMABUF_REPORT_NAME "trierarch-dmabuf-device-report"
+
+/*
+ * Read graphics_renderer directly from Android SharedPreferences.
+ *
+ * Return:
+ *   1 = virgl selected
+ *   0 = another renderer selected
+ *  -1 = preference unavailable or invalid
+ */
+static int ds_is_virgl_renderer_selected(void) {
+    FILE *file = fopen(DS_RENDERER_PREFS_XML, "r");
+
+    if (!file) {
+        ds_warn("[Wayland][VirGL] cannot open renderer preferences: %s",
+                strerror(errno));
+        return -1;
+    }
+
+    char xml[DS_RENDERER_XML_MAX];
+
+    size_t length = fread(xml, 1, sizeof(xml) - 1, file);
+    int read_error = ferror(file);
+    int extra = fgetc(file);
+
+    fclose(file);
+
+    if (read_error || extra != EOF) {
+        ds_warn("[Wayland][VirGL] invalid or oversized preferences XML");
+        return -1;
+    }
+
+    xml[length] = '\0';
+
+    const char *tag =
+        "<string name=\"graphics_renderer\">";
+
+    char *content = strstr(xml, tag);
+
+    if (!content) {
+        ds_warn("[Wayland][VirGL] graphics_renderer preference not found");
+        return -1;
+    }
+
+    content += strlen(tag);
+
+    char *end = strstr(content, "</string>");
+
+    if (!end) {
+        ds_warn("[Wayland][VirGL] graphics_renderer entry incomplete");
+        return -1;
+    }
+
+    *end = '\0';
+
+    char *renderer = ds_trim(content);
+    int selected = strcmp(renderer, "virgl") == 0;
+
+    ds_log("[Wayland][VirGL] selected renderer: %s", renderer);
+
+    return selected ? 1 : 0;
+}
+
+/*
+ * Detach only the VirGL runtime directory mount.
+ *
+ * This does not stop the Android server. Server lifecycle belongs
+ * to the Android host controller.
+ */
+static void ds_unmount_virgl_runtime(void) {
+    if (umount2(DS_VIRGL_RUNTIME_TARGET, MNT_DETACH) == 0) {
+        ds_log("[Wayland][VirGL] runtime directory unmounted");
+    } else if (errno != EINVAL && errno != ENOENT) {
+        ds_warn("[Wayland][VirGL] runtime unmount failed: %s",
+                strerror(errno));
+    }
+}
+
+/*
+ * Expose the Android-side VirGL server sockets to Debian.
+ *
+ * The source directory must already exist. Its contents are created
+ * by the Android host controller, not by the container setup code.
+ */
+static int ds_setup_virgl_runtime(void) {
+    int selected = ds_is_virgl_renderer_selected();
+
+    if (selected != 1) {
+        /*
+         * Do not leave an old VirGL mount active after switching
+         * to auto, llvmpipe, venus, or adreno.
+         */
+        ds_unmount_virgl_runtime();
+
+        ds_log("[Wayland][VirGL] runtime mount skipped");
+        return 0;
+    }
+
+    struct stat source_st;
+
+    if (stat(DS_VIRGL_RUNTIME_SOURCE, &source_st) < 0 ||
+        !S_ISDIR(source_st.st_mode)) {
+        ds_warn("[Wayland][VirGL] host runtime directory unavailable: %s",
+                DS_VIRGL_RUNTIME_SOURCE);
+        return -1;
+    }
+
+    /*
+     * Context note:
+     * The Android host server must create the primary vtest socket
+     * before the guest runtime is exposed.
+     */
+    char socket_path[PATH_MAX];
+
+    int socket_len = snprintf(
+        socket_path,
+        sizeof(socket_path),
+        "%s/tvgd.sock",
+        DS_VIRGL_RUNTIME_SOURCE
+    );
+
+    if (socket_len < 0 || (size_t)socket_len >= sizeof(socket_path)) {
+        ds_warn("[Wayland][VirGL] socket path exceeds PATH_MAX");
+        return -1;
+    }
+
+    struct stat socket_st;
+
+    if (lstat(socket_path, &socket_st) < 0 ||
+        !S_ISSOCK(socket_st.st_mode)) {
+        ds_warn("[Wayland][VirGL] host vtest socket unavailable: %s",
+                socket_path);
+        return -1;
+    }
+
+    /*
+     * Remove an existing mount before creating a fresh one.
+     * This prevents duplicate mount stacking on repeated setup.
+     */
+    ds_unmount_virgl_runtime();
+
+    if (mkdir_p(DS_VIRGL_RUNTIME_TARGET, 0777) < 0) {
+        ds_warn("[Wayland][VirGL] cannot create runtime mountpoint: %s",
+                strerror(errno));
+        return -1;
+    }
+
+    if (mount(DS_VIRGL_RUNTIME_SOURCE,
+              DS_VIRGL_RUNTIME_TARGET,
+              NULL,
+              MS_BIND,
+              NULL) < 0) {
+        ds_warn("[Wayland][VirGL] runtime directory bind failed: %s -> %s: %s",
+                DS_VIRGL_RUNTIME_SOURCE,
+                DS_VIRGL_RUNTIME_TARGET,
+                strerror(errno));
+        return -1;
+    }
+
+    struct stat mounted_st;
+
+    if (stat(DS_VIRGL_RUNTIME_TARGET, &mounted_st) < 0 ||
+        !S_ISDIR(mounted_st.st_mode)) {
+        ds_warn("[Wayland][VirGL] mounted runtime directory verification failed");
+        umount2(DS_VIRGL_RUNTIME_TARGET, MNT_DETACH);
+        return -1;
+    }
+
+    ds_log("[Wayland][VirGL] host runtime exposed: %s -> /%s",
+           DS_VIRGL_RUNTIME_SOURCE,
+           DS_VIRGL_RUNTIME_TARGET);
+
+    return 0;
+}
+/*
+ * Detach only the IME runtime directory mount.
+ *
+ * Does not delete Android-side files or stop any bridge process.
+ */
+static void ds_unmount_ime_runtime(void) {
+    if (umount2(DS_IME_RUNTIME_TARGET, MNT_DETACH) == 0) {
+        ds_log("[Wayland][IME] runtime directory unmounted");
+    } else if (errno != EINVAL && errno != ENOENT) {
+        ds_warn("[Wayland][IME] runtime unmount failed: %s",
+                strerror(errno));
+    }
+}
+
+/*
+ * Expose the Android-installed IME runtime to the guest.
+ *
+ * Expected guest layout:
+ *
+ * /run/wayland/ime/
+ * ├── trierarch-wayland-ime-bridge
+ * └── trierarch-dmabuf-device-report
+ *
+ * Socket and state files are created by their respective runtime
+ * processes. They must not be pre-created as regular files here.
+ */
+static int ds_setup_ime_runtime(void) {
+    struct stat source_st;
+
+    if (stat(DS_IME_RUNTIME_SOURCE, &source_st) < 0 ||
+        !S_ISDIR(source_st.st_mode)) {
+        ds_warn("[Wayland][IME] runtime directory unavailable: %s",
+                DS_IME_RUNTIME_SOURCE);
+        return -1;
+    }
+
+    /*
+     * Context note:
+     * Validate both installed executables before exposing the
+     * runtime. The Android Kotlin installer owns their permissions.
+     */
+    const char *binaries[] = {
+        DS_IME_BRIDGE_NAME,
+        DS_DMABUF_REPORT_NAME,
+    };
+
+    for (size_t i = 0; i < sizeof(binaries) / sizeof(binaries[0]); i++) {
+        char binary_path[PATH_MAX];
+
+        int length = snprintf(
+            binary_path,
+            sizeof(binary_path),
+            "%s/%s",
+            DS_IME_RUNTIME_SOURCE,
+            binaries[i]
+        );
+
+        if (length < 0 || (size_t)length >= sizeof(binary_path)) {
+            ds_warn("[Wayland][IME] executable path exceeds PATH_MAX");
+            return -1;
+        }
+
+        struct stat binary_st;
+
+        if (stat(binary_path, &binary_st) < 0 ||
+            !S_ISREG(binary_st.st_mode)) {
+            ds_warn("[Wayland][IME] executable unavailable: %s",
+                    binary_path);
+            return -1;
+        }
+
+        if (!(binary_st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH))) {
+            ds_warn("[Wayland][IME] executable permission missing: %s",
+                    binary_path);
+            return -1;
+        }
+
+        ds_log("[Wayland][IME] executable verified: %s mode=%04o",
+               binaries[i], binary_st.st_mode & 07777);
+    }
+
+    /*
+     * Remove a previous mount before exposing the current runtime.
+     * This avoids mount stacking during repeated container setup.
+     */
+    ds_unmount_ime_runtime();
+
+    if (mkdir_p(DS_IME_RUNTIME_TARGET, 0777) < 0) {
+        ds_warn("[Wayland][IME] cannot create mountpoint: %s",
+                strerror(errno));
+        return -1;
+    }
+
+    if (mount(DS_IME_RUNTIME_SOURCE,
+              DS_IME_RUNTIME_TARGET,
+              NULL,
+              MS_BIND,
+              NULL) < 0) {
+        ds_warn("[Wayland][IME] runtime bind failed: %s -> %s: %s",
+                DS_IME_RUNTIME_SOURCE,
+                DS_IME_RUNTIME_TARGET,
+                strerror(errno));
+        return -1;
+    }
+
+    struct stat mounted_st;
+
+    if (stat(DS_IME_RUNTIME_TARGET, &mounted_st) < 0 ||
+        !S_ISDIR(mounted_st.st_mode)) {
+        ds_warn("[Wayland][IME] mounted runtime verification failed");
+        umount2(DS_IME_RUNTIME_TARGET, MNT_DETACH);
+        return -1;
+    }
+
+    /*
+     * Verify that the bind mount exposes both executables.
+     */
+    for (size_t i = 0; i < sizeof(binaries) / sizeof(binaries[0]); i++) {
+        char guest_path[PATH_MAX];
+
+        int length = snprintf(
+            guest_path,
+            sizeof(guest_path),
+            "%s/%s",
+            DS_IME_RUNTIME_TARGET,
+            binaries[i]
+        );
+
+        if (length < 0 || (size_t)length >= sizeof(guest_path)) {
+            umount2(DS_IME_RUNTIME_TARGET, MNT_DETACH);
+            return -1;
+        }
+
+        struct stat guest_st;
+
+        if (stat(guest_path, &guest_st) < 0 ||
+            !S_ISREG(guest_st.st_mode)) {
+            ds_warn("[Wayland][IME] guest executable verification failed: %s",
+                    guest_path);
+            umount2(DS_IME_RUNTIME_TARGET, MNT_DETACH);
+            return -1;
+        }
+    }
+
+    ds_log("[Wayland][IME] runtime exposed: %s -> /%s",
+           DS_IME_RUNTIME_SOURCE,
+           DS_IME_RUNTIME_TARGET);
+
+    ds_log("[Wayland][IME] bridge: /run/wayland/ime/%s",
+           DS_IME_BRIDGE_NAME);
+
+    ds_log("[Wayland][IME] DMA-BUF report: /run/wayland/ime/%s",
+           DS_DMABUF_REPORT_NAME);
+
+    ds_log("[Wayland][IME] socket: /run/wayland/ime/trierarch-ime.sock");
+    ds_log("[Wayland][IME] clipboard: /run/wayland/ime/trierarch-clipboard.sock");
+    ds_log("[Wayland][IME] state: /run/wayland/ime/trierarch-ime-state");
+
+    return 0;
+}
+
+/*
+ * Decode XML entities produced by Android SharedPreferences.
+ * In particular, &#10; becomes a real newline.
+ */
+static void ds_decode_xml_entities(char *str) {
+    char *src = str;
+    char *dst = str;
+
+    while (*src) {
+        if (strncmp(src, "&#10;", 5) == 0) {
+            *dst++ = '\n';
+            src += 5;
+        } else if (strncmp(src, "&#13;", 5) == 0) {
+            *dst++ = '\r';
+            src += 5;
+        } else if (strncmp(src, "&#9;", 4) == 0) {
+            *dst++ = '\t';
+            src += 4;
+        } else if (strncmp(src, "&amp;", 5) == 0) {
+            *dst++ = '&';
+            src += 5;
+        } else if (strncmp(src, "&lt;", 4) == 0) {
+            *dst++ = '<';
+            src += 4;
+        } else if (strncmp(src, "&gt;", 4) == 0) {
+            *dst++ = '>';
+            src += 4;
+        } else if (strncmp(src, "&quot;", 6) == 0) {
+            *dst++ = '"';
+            src += 6;
+        } else if (strncmp(src, "&apos;", 6) == 0) {
+            *dst++ = '\'';
+            src += 6;
+        } else {
+            *dst++ = *src++;
+        }
+    }
+
+    *dst = '\0';
+}
+
+/*
+ * Only accept renderer-related variables generated by
+ * RendererSettingWayland.kt.
+ *
+ * This prevents arbitrary XML content from becoming environment
+ * variables inside the container.
+ */
+static int ds_is_renderer_env_key(const char *key) {
+    static const char *allowed[] = {
+        "TRIERARCH_RENDERER",
+        "TRIERARCH_BUFFER",
+        "LIBGL_ALWAYS_SOFTWARE",
+        "GALLIUM_DRIVER",
+        "MESA_LOADER_DRIVER_OVERRIDE",
+        "VTEST_SOCKET_NAME",
+        "VTEST_RENDERER_SOCKET_NAME",
+        "TRIERARCH_TVG_SOCKET",
+        "VN_DEBUG",
+        "TURNIP_KMD",
+        "FD_FORCE_KGSL",
+        "KWIN_COMPOSE",
+        "WLR_RENDERER",
+        "QT_QUICK_BACKEND",
+    };
+
+    for (size_t i = 0; i < sizeof(allowed) / sizeof(allowed[0]); i++) {
+        if (strcmp(key, allowed[i]) == 0)
+            return 1;
+    }
+
+    return 0;
+}
+
+/*
+ * CONTEXT NOTE:
+ * RendererSettingWayland owns the complete renderer-managed
+ * environment block. Values are applied exactly as generated.
+ *
+ * Unrelated environment variables are never modified.
+ */
+static int ds_set_renderer_env(const char *key, const char *value) {
+    return setenv(key, value, 1);
+}
+/*
+ * CONTEXT NOTE:
+ * Renderer switching must not inherit stale variables from
+ * a previously selected renderer.
+ *
+ * Only keys owned by RendererSettingWayland are cleared.
+ * All unrelated container environment variables remain intact.
+ */
+static void ds_clear_renderer_environment(void) {
+    static const char *managed[] = {
+        "TRIERARCH_RENDERER",
+        "TRIERARCH_BUFFER",
+
+        "LIBGL_ALWAYS_SOFTWARE",
+        "GALLIUM_DRIVER",
+        "MESA_LOADER_DRIVER_OVERRIDE",
+
+        "VTEST_SOCKET_NAME",
+        "VTEST_RENDERER_SOCKET_NAME",
+
+        "TRIERARCH_TVG_SOCKET",
+        "VN_DEBUG",
+
+        "TURNIP_KMD",
+        "FD_FORCE_KGSL",
+
+        "QT_QUICK_BACKEND",
+
+        "KWIN_COMPOSE",
+        "WLR_RENDERER",
+    };
+
+    for (size_t i = 0; i < sizeof(managed) / sizeof(managed[0]); i++) {
+        if (unsetenv(managed[i]) < 0) {
+            ds_warn("[Wayland] failed to clear renderer variable %s: %s",
+                    managed[i], strerror(errno));
+        }
+    }
+}
+
+static int ds_load_renderer_environment(void) {
+    FILE *file = fopen(DS_RENDERER_PREFS_XML, "r");
+
+    if (!file) {
+        ds_warn("[Wayland] renderer preferences unavailable: %s: %s",
+                DS_RENDERER_PREFS_XML, strerror(errno));
+        return -1;
+    }
+
+    char xml[DS_RENDERER_XML_MAX];
+
+    size_t length = fread(xml, 1, sizeof(xml) - 1, file);
+    int read_error = ferror(file);
+    fclose(file);
+
+    if (read_error) {
+        ds_warn("[Wayland] failed to read renderer preferences");
+        return -1;
+    }
+
+    xml[length] = '\0';
+
+    const char *tag = "<string name=\"renderer_environment\">";
+    char *content = strstr(xml, tag);
+
+    if (!content) {
+        ds_warn("[Wayland] renderer_environment entry not found");
+        return -1;
+    }
+
+    content += strlen(tag);
+
+    char *end = strstr(content, "</string>");
+
+    if (!end) {
+        ds_warn("[Wayland] renderer_environment XML entry is incomplete");
+        return -1;
+    }
+
+    *end = '\0';
+    ds_decode_xml_entities(content);
+    /*
+     * CONTEXT NOTE:
+     * Clear stale renderer variables only after a valid
+     * renderer_environment entry has been located.
+     *
+     * If preferences are unavailable or malformed,
+     * the existing process environment is preserved.
+     */
+    ds_clear_renderer_environment();
+
+    int applied = 0;
+    char *saveptr = NULL;
+
+    for (char *line = strtok_r(content, "\n", &saveptr);
+         line != NULL;
+         line = strtok_r(NULL, "\n", &saveptr)) {
+
+        line = ds_trim(line);
+
+        /* Ignore block markers and empty lines. */
+        if (!*line || *line == '#')
+            continue;
+
+        char *separator = strchr(line, '=');
+
+        if (!separator)
+            continue;
+
+        *separator = '\0';
+
+        char *key = ds_trim(line);
+        char *value = ds_trim(separator + 1);
+
+        if (!*key || !*value)
+            continue;
+
+        if (!ds_is_renderer_env_key(key)) {
+            ds_warn("[Wayland] ignored unsupported renderer variable: %s",
+                    key);
+            continue;
+        }
+
+        if (ds_set_renderer_env(key, value) < 0) {
+            ds_warn("[Wayland] failed to set %s: %s",
+                    key, strerror(errno));
+            continue;
+        }
+
+        ds_log("[Wayland] renderer environment applied: %s=%s",
+               key, value);
+
+        applied++;
+    }
+
+    ds_log("[Wayland] renderer environment loaded: %d variable(s)",
+           applied);
+
+    return applied;
+}
+
+int ds_setup_wayland_socket(void) {
+  const char *runtime_src = DS_APP_SRC;
+  const char *runtime_dst = DS_APP_DST;
+  struct stat st;
+
+  /*
+   * Context: Expose the complete Android app-private runtime directory.
+   *
+   * This function runs before pivot_root(), while the original Android
+   * root is still accessible.
+   */
+  if (stat(runtime_src, &st) < 0 || !S_ISDIR(st.st_mode)) {
+    ds_warn("[Wayland] Android runtime directory unavailable: %s",
+            runtime_src);
+  } else if (mkdir_p(runtime_dst, 0700) < 0) {
+    ds_warn("[Wayland] failed to create runtime mountpoint %s: %s",
+            runtime_dst, strerror(errno));
+  } else if (mount(runtime_src, runtime_dst, NULL, MS_BIND, NULL) < 0) {
+    ds_warn("[Wayland] failed to expose Android runtime directory: %s",
+            strerror(errno));
+  } else {
+    ds_log("[Wayland] runtime directory exposed: %s -> /%s",
+           runtime_src, runtime_dst);
+  }
+
+  /* Verify that the compositor socket exists and is a Unix socket. */
+  if (stat(DS_WL_SRC_SOCKET, &st) != 0 || !S_ISSOCK(st.st_mode)) {
+    ds_warn("[Wayland] compositor socket unavailable at %s",
+            DS_WL_SRC_SOCKET);
+    ds_warn("[Wayland] Is the Wayland compositor running in the Droidspaces app?");
+    return -1;
+  }
+
+  /*
+   * Context note:
+   * The socket inode belongs to the Android compositor.
+   * Do not chown it to container UID 0 or 1000 because those IDs
+   * do not necessarily correspond to Android host IDs.
+   *
+   * Grant read/write permission through mode bits so both root and
+   * regular container users can connect to the Wayland socket.
+   */
+  if ((st.st_mode & 0777) != 0666) {
+    if (chmod(DS_WL_SRC_SOCKET, 0666) < 0) {
+      ds_warn("[Wayland] failed to set socket permissions to 0666: %s",
+              strerror(errno));
+      return -1;
+    }
+
+    ds_log("[Wayland] socket permissions updated to 0666");
+  }
+
+  if (mkdir_p("run/wayland", 0777) < 0) {
+      ds_warn("[Wayland] failed to create /run/wayland: %s",
+              strerror(errno));
+  return -1;
+  }
+
+  /*
+   * Stage the socket into the container.
+   * Ownership is intentionally not forced to UID 0.
+   */
+  if (ds_bind_mount_socket(DS_WL_SRC_SOCKET,
+                          DS_WL_CONTAINER_SOCKET,
+                          0, "Wayland") < 0)
+  return -1;
+
+  ds_log("[Wayland] socket staged: %s -> %s",
+         DS_WL_SRC_SOCKET, DS_WL_CONTAINER_SOCKET);
+
+  /*
+   * Context note:
+   * /run/wayland is shared by root and regular container users.
+   * Allow traversal and file creation for both UID 0 and UID 1000.
+   */
+  if (chmod("run/wayland", 0777) < 0) {
+    ds_warn("[Wayland] failed to chmod /run/wayland to 0777: %s",
+            strerror(errno));
+  } else {
+    struct stat runtime_st;
+    if (stat("run/wayland", &runtime_st) == 0) {
+      ds_log("[Wayland] socket directory permissions: %04o uid=%d gid=%d",
+             runtime_st.st_mode & 07777,
+             (int)runtime_st.st_uid,
+             (int)runtime_st.st_gid);
+    }
+  }
+
+  /*
+   * Context:
+   * Keep the existing Wayland defaults intact.
+   * Renderer preferences selectively override only the keys
+   * explicitly present in Android SharedPreferences.
+   */
+  setenv("QT_QPA_PLATFORM", "wayland", 1);
+  setenv("XDG_SESSION_TYPE", "wayland", 1);
+  setenv("WAYLAND_DISPLAY", "/run/wayland/wayland-trierarch", 1);
+  setenv("KWIN_COMPOSE", "Q", 1);
+  setenv("KWIN_OPENGL_INTERFACE", "egl", 1);
+  setenv("WLR_BACKENDS", "wayland", 1);
+  /*
+   * Load Android renderer preferences after default environment.
+   * Failure is non-fatal: existing Wayland defaults remain active.
+   */
+  ds_load_renderer_environment();
+  if (ds_setup_virgl_runtime() < 0) {
+      ds_warn("[Wayland][VirGL] host socket runtime setup failed");
+      return -1;
+  }
+  if (ds_setup_ime_runtime() < 0) {
+      ds_warn("[Wayland][IME] runtime unavailable; IME integration skipped");
+  }
+
+  ds_log("[Wayland] WAYLAND_DISPLAY=/run/wayland/wayland-trierarch");
+
+  return 0;
+}
