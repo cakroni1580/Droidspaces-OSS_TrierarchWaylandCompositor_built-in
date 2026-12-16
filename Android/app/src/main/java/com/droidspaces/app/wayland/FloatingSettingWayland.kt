@@ -8,6 +8,7 @@ import android.util.Log
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.Toast
+import kotlin.math.roundToInt
 
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
@@ -594,62 +595,10 @@ private fun WaylandSettingsContent(
             }
 
             // DESKTOP SCALE.
-            Column(
-                verticalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SectionLabel("DESKTOP SCALE")
-
-                    Spacer(Modifier.weight(1f))
-
-                    Text(
-                        text = "$selectedScale%",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = scheme.primary,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    WAYLAND_SCALE_VALUES.forEach { scale ->
-
-                        FilterChip(
-                            selected = selectedScale == scale,
-
-                            onClick = {
-                                selectedScale = scale
-                            },
-
-                            label = {
-                                Text(
-                                    "$scale%",
-                                    fontSize = 11.sp
-                                )
-                            },
-
-                            colors = chipColors,
-
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = selectedScale == scale,
-                                borderColor = scheme.outline.copy(alpha = 0.25f),
-                                selectedBorderColor =
-                                    scheme.primary.copy(alpha = 0.65f)
-                            )
-                        )
-                    }
-                }
-            }
+            DesktopScaleSlider(
+                value = selectedScale,
+                onValueChange = { selectedScale = it }
+            )
 
             HorizontalDivider(
                 color = scheme.outlineVariant.copy(alpha = 0.35f)
@@ -704,11 +653,11 @@ private fun DesktopScaleSlider(
 
     val selectedIndex = values.indexOf(value).coerceAtLeast(0)
     val lastIndex = (values.size - 1).coerceAtLeast(1)
+    val inset = 10.dp.value
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
 
     // Memetakan posisi sentuhan ke salah satu dari tujuh nilai diskrit.
     fun indexFromPosition(x: Float, width: Float): Int {
-        val inset = 10.dp.value
-        val density = androidx.compose.ui.platform.LocalDensity.current.density
         val insetPx = inset * density
         val usableWidth = (width - insetPx * 2).coerceAtLeast(1f)
 
