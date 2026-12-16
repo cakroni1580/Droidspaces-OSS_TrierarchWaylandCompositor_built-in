@@ -1,32 +1,48 @@
 
 package com.droidspaces.app.wayland
 
-import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Context
+import android.graphics.Color as AndroidColor
+import android.graphics.drawable.ColorDrawable
 import android.util.Log
-import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
-import android.widget.TextView
+import android.view.Gravity
+import android.view.WindowManager
 import android.widget.Toast
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /**
  * CONTEXT NOTE:
- * Pengaturan runtime compositor dipisahkan dari FloatingActionMenuView.
+ * Compact translucent Material 3 settings panel.
  *
- * Renderer, buffer mode, dan desktop scale diterapkan melalui restart
- * native Wayland host.
+ * Renderer, buffer mode, and desktop scale are applied
+ * through WaylandBridge.restart().
  *
- * VirGL server berjalan pada Android host, bukan Debian guest.
+ * VirGL server runs on Android host, not Debian guest.
+ *
+ * All panel surfaces and selection backgrounds use alpha.
  */
 object FloatingSettingWayland {
 
     private const val TAG = "FloatingSettingWayland"
-
-    private const val ID_DMABUF = 101
-    private const val ID_SHM = 102
-    private const val ID_SCALE_BASE = 200
-    private const val ID_RENDERER_BASE = 300
 
     private val scaleValues = listOf(
         100, 125, 150, 175, 200, 225, 250
@@ -35,239 +51,538 @@ object FloatingSettingWayland {
     fun show(context: Context) {
         val appContext = context.applicationContext
 
-        val currentMode = WaylandBridge.savedBufferMode(appContext)
-        val currentScale = WaylandBridge.savedDesktopScale(appContext)
-        val currentRenderer = RendererSettingWayland.savedRenderer(appContext)
+        val dialog = Dialog(context)
 
-        val root = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(
-                context.dp(24),
-                context.dp(8),
-                context.dp(24),
-                context.dp(8)
-            )
-        }
+        dialog.setContentView(
+            ComposeView(context).apply {
+                setContent {
+                    MaterialTheme {
+                        WaylandSettingsContent(
+                            currentRenderer =
+                                RendererSettingWayland.savedRenderer(appContext),
 
-        // Renderer selection.
-        root.addView(TextView(context).apply {
-            text = "Graphics renderer"
-            textSize = 16f
-        })
+                            currentMode =
+                                WaylandBridge.savedBufferMode(appContext),
 
-        val rendererGroup = RadioGroup(context).apply {
-            orientation = RadioGroup.VERTICAL
-        }
+                            currentScale =
+                                WaylandBridge.savedDesktopScale(appContext),
 
-        RendererSettingWayland.options.forEachIndexed { index, renderer ->
-            rendererGroup.addView(
-                RadioButton(context).apply {
-                    id = ID_RENDERER_BASE + index
-                    text = renderer.label
-                    isChecked = currentRenderer == renderer.value
+                            onDismiss = {
+                                dialog.dismiss()
+                            },
+
+                            onApply = { renderer, mode, scale ->
+                                applySettings(
+                                    context = context,
+                                    appContext = appContext,
+                                    renderer = renderer,
+                                    mode = mode,
+                                    scale = scale
+                                )
+
+                                dialog.dismiss()
+                            }
+                        )
+                    }
                 }
-            )
-        }
-
-        root.addView(rendererGroup)
-
-        // Buffer mode selection.
-        root.addView(TextView(context).apply {
-            text = "Buffer mode"
-            textSize = 16f
-            setPadding(0, context.dp(16), 0, context.dp(4))
-        })
-
-        val bufferGroup = RadioGroup(context).apply {
-            orientation = RadioGroup.VERTICAL
-        }
-
-        bufferGroup.addView(
-            RadioButton(context).apply {
-                id = ID_DMABUF
-                text = "DMA-BUF"
-                isChecked = currentMode == WaylandBridge.BUFFER_DMABUF
             }
         )
 
-        bufferGroup.addView(
-            RadioButton(context).apply {
-                id = ID_SHM
-                text = "SHM (CPU)"
-                isChecked = currentMode == WaylandBridge.BUFFER_SHM
-            }
-        )
+        // CONTEXT NOTE:
+        // Transparent Android dialog window.
+        // Compose draws the translucent settings surface.
+        dialog.window?.let { window ->
+            window.setBackgroundDrawable(
+                ColorDrawable(AndroidColor.TRANSPARENT)
+            )
 
-        root.addView(bufferGroup)
+            window.setGravity(Gravity.BOTTOM)
 
-        // Desktop scale selection.
-        root.addView(TextView(context).apply {
-            text = "Desktop scale"
-            textSize = 16f
-            setPadding(0, context.dp(16), 0, context.dp(4))
-        })
+            window.setDimAmount(0f)
 
-        val scaleGroup = RadioGroup(context).apply {
-            orientation = RadioGroup.VERTICAL
-        }
-
-        scaleValues.forEachIndexed { index, scale ->
-            scaleGroup.addView(
-                RadioButton(context).apply {
-                    id = ID_SCALE_BASE + index
-                    text = "$scale%"
-                    isChecked = currentScale == scale
-                }
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_DIM_BEHIND
             )
         }
 
-        root.addView(scaleGroup)
+        dialog.show()
 
-        AlertDialog.Builder(context)
-            .setTitle("Wayland Settings")
-            .setView(root)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Apply") { _, _ ->
+        dialog.window?.let { window ->
+            window.setBackgroundDrawable(
+                ColorDrawable(AndroidColor.TRANSPARENT)
+            )
 
-                val selectedMode = when (bufferGroup.checkedRadioButtonId) {
-                    ID_SHM -> WaylandBridge.BUFFER_SHM
-                    else -> WaylandBridge.BUFFER_DMABUF
-                }
+            window.setLayout(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.WRAP_CONTENT
+            )
 
-                val selectedScale = scaleValues.getOrElse(
-                    scaleGroup.checkedRadioButtonId - ID_SCALE_BASE
-                ) {
-                    currentScale
-                }
+            window.setGravity(Gravity.BOTTOM)
 
-                val selectedRenderer = RendererSettingWayland.options
-                    .getOrNull(
-                        rendererGroup.checkedRadioButtonId - ID_RENDERER_BASE
-                    )
-                    ?.value ?: currentRenderer
-
-                // Calculate configuration changes exactly once.
-                val rendererChanged = selectedRenderer != currentRenderer
-
-                val runtimeChanged =
-                    selectedMode != currentMode ||
-                    selectedScale != currentScale
-
-                if (!rendererChanged && !runtimeChanged) {
-                    return@setPositiveButton
-                }
-
-                val wasVirglRunning = VirglHostController.isRunning()
-                var virglStartedByThisApply = false
-
-                try {
-                    // PHASE 1:
-                    // Prepare Android-side VirGL host before Wayland restart.
-                    if (selectedRenderer == "virgl") {
-
-                        if (selectedMode == WaylandBridge.BUFFER_DMABUF) {
-                            GbmShimRuntime.prepare(appContext)
-                        }
-
-                        if (!wasVirglRunning) {
-                            VirglHostController.start(appContext)
-                            virglStartedByThisApply = true
-                        }
-                    }
-
-                    // PHASE 2:
-                    // Save renderer before native restart.
-                    // wayland.c reads this preference during setup.
-                    if (rendererChanged) {
-                        RendererSettingWayland.saveRenderer(
-                            appContext,
-                            selectedRenderer
-                        )
-                    }
-
-                    // PHASE 3:
-                    // Renderer changes also require a native restart.
-                    val started = WaylandBridge.restart(
-                        context = appContext,
-                        bufferMode = selectedMode,
-                        desktopScalePercent = selectedScale
-                    )
-
-                    if (!started) {
-                        // Restore previous renderer preference.
-                        if (rendererChanged) {
-                            RendererSettingWayland.saveRenderer(
-                                appContext,
-                                currentRenderer
-                            )
-                        }
-
-                        // Stop only a server started by this Apply operation.
-                        if (virglStartedByThisApply) {
-                            VirglHostController.stop()
-                        }
-
-                        Toast.makeText(
-                            context,
-                            "Wayland restart failed. Previous renderer restored.",
-                            Toast.LENGTH_LONG
-                        ).show()
-
-                        return@setPositiveButton
-                    }
-
-                    // PHASE 4:
-                    // Stop VirGL only after switching away successfully.
-                    if (
-                        currentRenderer == "virgl" &&
-                        selectedRenderer != "virgl"
-                    ) {
-                        VirglHostController.stop()
-                    }
-
-                    Toast.makeText(
-                        context,
-                        "Renderer: $selectedRenderer\n" +
-                            "Buffer: $selectedMode\n" +
-                            "Scale: $selectedScale%",
-                        Toast.LENGTH_LONG
-                    ).show()
-
-                } catch (e: Exception) {
-
-                    // Roll back renderer preference on exception.
-                    if (rendererChanged) {
-                        RendererSettingWayland.saveRenderer(
-                            appContext,
-                            currentRenderer
-                        )
-                    }
-
-                    if (virglStartedByThisApply) {
-                        VirglHostController.stop()
-                    }
-
-                    Log.e(
-                        TAG,
-                        "Failed to apply Wayland settings",
-                        e
-                    )
-
-                    Toast.makeText(
-                        context,
-                        "Failed to apply settings: ${e.message}",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-            .show()
+            window.setDimAmount(0f)
+        }
     }
 
     /**
      * CONTEXT NOTE:
-     * Density conversion remains local to this settings controller.
+     * Runtime configuration transaction.
+     *
+     * Existing VirGL lifecycle and rollback behavior retained.
      */
-    private fun Context.dp(value: Int): Int {
-        return (value * resources.displayMetrics.density).toInt()
+    private fun applySettings(
+        context: Context,
+        appContext: Context,
+        renderer: String,
+        mode: String,
+        scale: Int
+    ) {
+        val currentRenderer =
+            RendererSettingWayland.savedRenderer(appContext)
+
+        val currentMode =
+            WaylandBridge.savedBufferMode(appContext)
+
+        val currentScale =
+            WaylandBridge.savedDesktopScale(appContext)
+
+        val rendererChanged =
+            renderer != currentRenderer
+
+        val runtimeChanged =
+            mode != currentMode || scale != currentScale
+
+        if (!rendererChanged && !runtimeChanged) return
+
+        val wasVirglRunning =
+            VirglHostController.isRunning()
+
+        var virglStartedByThisApply = false
+
+        try {
+            // PHASE 1:
+            // Prepare Android-side VirGL host.
+            if (renderer == "virgl") {
+
+                if (mode == WaylandBridge.BUFFER_DMABUF) {
+                    GbmShimRuntime.prepare(appContext)
+                }
+
+                if (!wasVirglRunning) {
+                    VirglHostController.start(appContext)
+                    virglStartedByThisApply = true
+                }
+            }
+
+            // PHASE 2:
+            // Save renderer before native restart.
+            if (rendererChanged) {
+                RendererSettingWayland.saveRenderer(
+                    appContext,
+                    renderer
+                )
+            }
+
+            // PHASE 3:
+            // Restart native Wayland host.
+            val started = WaylandBridge.restart(
+                context = appContext,
+                bufferMode = mode,
+                desktopScalePercent = scale
+            )
+
+            if (!started) {
+
+                if (rendererChanged) {
+                    RendererSettingWayland.saveRenderer(
+                        appContext,
+                        currentRenderer
+                    )
+                }
+
+                if (virglStartedByThisApply) {
+                    VirglHostController.stop()
+                }
+
+                Toast.makeText(
+                    context,
+                    "Wayland restart failed. Previous renderer restored.",
+                    Toast.LENGTH_LONG
+                ).show()
+
+                return
+            }
+
+            // PHASE 4:
+            // Stop VirGL after successful switch.
+            if (
+                currentRenderer == "virgl" &&
+                renderer != "virgl"
+            ) {
+                VirglHostController.stop()
+            }
+
+            Toast.makeText(
+                context,
+                "Renderer: $renderer\n" +
+                    "Buffer: $mode\n" +
+                    "Scale: $scale%",
+                Toast.LENGTH_LONG
+            ).show()
+
+        } catch (e: Exception) {
+
+            // Roll back renderer preference.
+            if (rendererChanged) {
+                RendererSettingWayland.saveRenderer(
+                    appContext,
+                    currentRenderer
+                )
+            }
+
+            if (virglStartedByThisApply) {
+                VirglHostController.stop()
+            }
+
+            Log.e(
+                TAG,
+                "Failed to apply Wayland settings",
+                e
+            )
+
+            Toast.makeText(
+                context,
+                "Failed to apply settings: ${e.message}",
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
+}
+
+/**
+ * CONTEXT NOTE:
+ * Compact translucent Material 3 presentation.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WaylandSettingsContent(
+    currentRenderer: String,
+    currentMode: String,
+    currentScale: Int,
+    onDismiss: () -> Unit,
+    onApply: (String, String, Int) -> Unit
+) {
+    var selectedRenderer by remember {
+        mutableStateOf(currentRenderer)
+    }
+
+    var selectedMode by remember {
+        mutableStateOf(currentMode)
+    }
+
+    var selectedScale by remember {
+        mutableIntStateOf(currentScale)
+    }
+
+    val scheme = MaterialTheme.colorScheme
+
+    // Shared translucent chip colors.
+    val chipColors = FilterChipDefaults.filterChipColors(
+        containerColor = scheme.surface.copy(alpha = 0.24f),
+        labelColor = scheme.onSurface,
+        selectedContainerColor = scheme.primary.copy(alpha = 0.35f),
+        selectedLabelColor = scheme.onSurface
+    )
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp),
+
+        shape = RoundedCornerShape(
+            topStart = 26.dp,
+            topEnd = 26.dp
+        ),
+
+        // Main translucent panel.
+        color = scheme.surfaceContainerLow.copy(alpha = 0.76f),
+
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
+    ) {
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 14.dp),
+
+            verticalArrangement = Arrangement.spacedBy(13.dp)
+        ) {
+
+            // Drag handle.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 9.dp),
+
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 32.dp, height = 4.dp)
+                        .background(
+                            scheme.onSurfaceVariant.copy(alpha = 0.45f),
+                            RoundedCornerShape(50)
+                        )
+                )
+            }
+
+            // HEADER.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text(
+                        text = "Wayland Settings",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    Text(
+                        text = "Runtime configuration",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+
+                Icon(
+                    imageVector = Icons.Default.Settings,
+                    contentDescription = null,
+                    tint = scheme.primary
+                )
+            }
+
+            HorizontalDivider(
+                color = scheme.outlineVariant.copy(alpha = 0.35f)
+            )
+
+            // GRAPHICS RENDERER.
+            Column(
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                SectionLabel("GRAPHICS RENDERER")
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
+                ) {
+                    RendererSettingWayland.options.forEach { renderer ->
+
+                        FilterChip(
+                            selected =
+                                selectedRenderer == renderer.value,
+
+                            onClick = {
+                                selectedRenderer = renderer.value
+                            },
+
+                            label = {
+                                Text(
+                                    renderer.label,
+                                    fontSize = 12.sp
+                                )
+                            },
+
+                            colors = chipColors,
+
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected =
+                                    selectedRenderer == renderer.value,
+                                borderColor = scheme.outline.copy(alpha = 0.25f),
+                                selectedBorderColor =
+                                    scheme.primary.copy(alpha = 0.65f)
+                            )
+                        )
+                    }
+                }
+            }
+
+            // BUFFER MODE.
+            Column(
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                SectionLabel("BUFFER MODE")
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        modifier = Modifier.weight(1f),
+
+                        selected =
+                            selectedMode == WaylandBridge.BUFFER_DMABUF,
+
+                        onClick = {
+                            selectedMode = WaylandBridge.BUFFER_DMABUF
+                        },
+
+                        label = {
+                            Text(
+                                "DMA-BUF",
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center,
+                                fontSize = 12.sp
+                            )
+                        },
+
+                        colors = chipColors,
+
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected =
+                                selectedMode == WaylandBridge.BUFFER_DMABUF,
+                            borderColor = scheme.outline.copy(alpha = 0.25f),
+                            selectedBorderColor =
+                                scheme.primary.copy(alpha = 0.65f)
+                        )
+                    )
+
+                    FilterChip(
+                        modifier = Modifier.weight(1f),
+
+                        selected =
+                            selectedMode == WaylandBridge.BUFFER_SHM,
+
+                        onClick = {
+                            selectedMode = WaylandBridge.BUFFER_SHM
+                        },
+
+                        label = {
+                            Text(
+                                "SHM (CPU)",
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center,
+                                fontSize = 12.sp
+                            )
+                        },
+
+                        colors = chipColors,
+
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected =
+                                selectedMode == WaylandBridge.BUFFER_SHM,
+                            borderColor = scheme.outline.copy(alpha = 0.25f),
+                            selectedBorderColor =
+                                scheme.primary.copy(alpha = 0.65f)
+                        )
+                    )
+                }
+            }
+
+            // DESKTOP SCALE.
+            Column(
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SectionLabel("DESKTOP SCALE")
+
+                    Spacer(Modifier.weight(1f))
+
+                    Text(
+                        text = "$selectedScale%",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = scheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    scaleValues.forEach { scale ->
+
+                        FilterChip(
+                            selected = selectedScale == scale,
+
+                            onClick = {
+                                selectedScale = scale
+                            },
+
+                            label = {
+                                Text(
+                                    "$scale%",
+                                    fontSize = 11.sp
+                                )
+                            },
+
+                            colors = chipColors,
+
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selectedScale == scale,
+                                borderColor = scheme.outline.copy(alpha = 0.25f),
+                                selectedBorderColor =
+                                    scheme.primary.copy(alpha = 0.65f)
+                            )
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(
+                color = scheme.outlineVariant.copy(alpha = 0.35f)
+            )
+
+            // ACTIONS.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = onDismiss
+                ) {
+                    Text("Cancel")
+                }
+
+                Spacer(Modifier.width(6.dp))
+
+                Button(
+                    onClick = {
+                        onApply(
+                            selectedRenderer,
+                            selectedMode,
+                            selectedScale
+                        )
+                    }
+                ) {
+                    Text("Apply")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontWeight = FontWeight.SemiBold
+    )
 }
