@@ -118,63 +118,92 @@ object FloatingSettingWayland {
                 )
 
                 setContent {
-                    MaterialTheme {
+                    // CONTEXT NOTE:
+                    // Ikuti konfigurasi dark/light mode dari Android.
+                    // Compose akan melakukan recomposition saat konfigurasi berubah.
+                    val isDarkTheme = isSystemInDarkTheme()
+
+                        MaterialTheme(
+                            colorScheme = if (isDarkTheme) {
+                            darkColorScheme()
+                        } else {
+                            lightColorScheme()
+                        }
+                    ) {
                         WaylandSettingsContent(
-                            currentRenderer =
-                                RendererSettingWayland.savedRenderer(appContext),
+                           currentRenderer =
+                               RendererSettingWayland.savedRenderer(appContext),
 
-                            currentMode =
-                                WaylandBridge.savedBufferMode(appContext),
+                        currentMode =
+                            WaylandBridge.savedBufferMode(appContext),
 
-                            currentScale =
-                                WaylandBridge.savedDesktopScale(appContext),
+                        currentScale =
+                            WaylandBridge.savedDesktopScale(appContext),
 
-                            onDismiss = {
-                                dialog.dismiss()
-                            },
+                        onDismiss = {
+                            dialog.dismiss()
+                        },
 
-                            onApply = { renderer, mode, scale ->
+                        onApply = { renderer, mode, scale ->
+                            applySettings(
+                                context = activity,
+                                appContext = appContext,
+                                renderer = renderer,
+                                mode = mode,
+                                scale = scale
+                            )
 
-                                applySettings(
-                                    context = activity,
-                                    appContext = appContext,
-                                    renderer = renderer,
-                                    mode = mode,
-                                    scale = scale
-                                )
-
-                                dialog.dismiss()
-                            }
-                        )
-                    }
-                }
+                            dialog.dismiss()
+                         }
+                     )
+                  }
+               }
             }
 
             dialog.setContentView(composeView)
 
-            dialog.window?.apply {
+                 dialog.window?.apply {
+                    setBackgroundDrawable(
+                        ColorDrawable(AndroidColor.TRANSPARENT)
+                 )
 
-                setBackgroundDrawable(
-                    ColorDrawable(AndroidColor.TRANSPARENT)
-                )
+                 setDimAmount(0.18f)
 
-                setLayout(
-                    WindowManager.LayoutParams.MATCH_PARENT,
-                    WindowManager.LayoutParams.WRAP_CONTENT
-                )
+                 setGravity(Gravity.CENTER)
 
-                setGravity(Gravity.BOTTOM)
-                setDimAmount(0f)
+                 // Window width is recalculated after show().
+                 setLayout(
+                      WindowManager.LayoutParams.MATCH_PARENT,
+                      WindowManager.LayoutParams.WRAP_CONTENT
+                 )
+
+                 addFlags(
+                     WindowManager.LayoutParams.FLAG_DIM_BEHIND
+                 )
             }
 
             dialog.show()
 
-            // WindowManager may reset dimensions during show().
-            // Reapply the intended bottom-sheet dimensions.
-            dialog.window?.setLayout(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.WRAP_CONTENT
-            )
+            dialog.window?.apply {
+                 // Keep floating panel narrower than the screen.
+                 val displayMetrics = activity.resources.displayMetrics
+                 val screenWidth = displayMetrics.widthPixels
+
+                 val horizontalMargin =
+                     (24 * displayMetrics.density).toInt()
+
+                 val dialogWidth = minOf(
+                     screenWidth - (horizontalMargin * 2),
+                     (440 * displayMetrics.density).toInt()
+                 )
+
+                 setLayout(
+                     dialogWidth,
+                     WindowManager.LayoutParams.WRAP_CONTENT
+                 )
+
+                  setGravity(Gravity.CENTER)
+            }
 
             Log.i(
                 TAG,
@@ -370,10 +399,7 @@ private fun WaylandSettingsContent(
             .fillMaxWidth()
             .padding(top = 8.dp),
 
-        shape = RoundedCornerShape(
-            topStart = 26.dp,
-            topEnd = 26.dp
-        ),
+        shape = RoundedCornerShape(26.dp),
 
         // Main translucent panel.
         color = scheme.surfaceContainerLow.copy(alpha = 0.76f),
