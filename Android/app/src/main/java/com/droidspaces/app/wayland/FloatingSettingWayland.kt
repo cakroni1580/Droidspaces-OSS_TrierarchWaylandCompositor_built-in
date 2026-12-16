@@ -46,13 +46,61 @@ private val WAYLAND_SCALE_VALUES = listOf(
 object FloatingSettingWayland {
 
     private const val TAG = "FloatingSettingWayland"
+    // CONTEXT NOTE:
+    // Dialog decorView menjadi parent lifecycle tree untuk ComposeView.
+    // Owner dipasang pada decorView SEBELUM ComposeView di-attach.
+    // Jangan hanya memasang owner pada ComposeView itu sendiri.
+
     fun show(context: Context) {
-        val appContext = context.applicationContext
+        val activity = context.findActivity()
 
-        val dialog = Dialog(context)
+        if (activity == null || activity.isFinishing || activity.isDestroyed) {
+            Log.e(TAG, "Cannot show settings: Activity unavailable")
+            return
+        }
 
-        dialog.setContentView(
-            ComposeView(context).apply {
+        val appContext = activity.applicationContext
+        val dialog = Dialog(activity)
+
+        try {
+            // Initialize Dialog window first.
+            dialog.show()
+
+            val window = dialog.window
+            if (window == null) {
+                Log.e(TAG, "Dialog window is unavailable")
+                dialog.dismiss()
+                return
+            }
+
+            val decorView = window.decorView
+
+            // IMPORTANT:
+            // Install all required owners on the parent view tree.
+            ViewTreeLifecycleOwner.set(decorView, activity)
+            ViewTreeSavedStateRegistryOwner.set(decorView, activity)
+            ViewTreeViewModelStoreOwner.set(decorView, activity)
+
+            window.apply {
+                setBackgroundDrawable(
+                    ColorDrawable(AndroidColor.TRANSPARENT)
+                )
+
+                setLayout(
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT
+                )
+
+                setGravity(Gravity.BOTTOM)
+                setDimAmount(0f)
+            }
+
+            val composeView = ComposeView(activity).apply {
+                setViewCompositionStrategy(
+                    androidx.compose.ui.platform.ViewCompositionStrategy
+                        .DisposeOnDetachedFromWindow
+                )
+
                 setContent {
                     MaterialTheme {
                         WaylandSettingsContent(
@@ -71,7 +119,7 @@ object FloatingSettingWayland {
 
                             onApply = { renderer, mode, scale ->
                                 applySettings(
-                                    context = context,
+                                    context = activity,
                                     appContext = appContext,
                                     renderer = renderer,
                                     mode = mode,
@@ -84,40 +132,15 @@ object FloatingSettingWayland {
                     }
                 }
             }
-        )
 
-        // CONTEXT NOTE:
-        // Transparent Android dialog window.
-        // Compose draws the translucent settings surface.
-        dialog.window?.let { window ->
-            window.setBackgroundDrawable(
-                ColorDrawable(AndroidColor.TRANSPARENT)
-            )
+            // decorView already has LifecycleOwner before this attachment.
+            dialog.setContentView(composeView)
 
-            window.setGravity(Gravity.BOTTOM)
+            Log.i(TAG, "Wayland settings dialog attached")
 
-            window.setDimAmount(0f)
-
-            window.addFlags(
-                WindowManager.LayoutParams.FLAG_DIM_BEHIND
-            )
-        }
-
-        dialog.show()
-
-        dialog.window?.let { window ->
-            window.setBackgroundDrawable(
-                ColorDrawable(AndroidColor.TRANSPARENT)
-            )
-
-            window.setLayout(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.WRAP_CONTENT
-            )
-
-            window.setGravity(Gravity.BOTTOM)
-
-            window.setDimAmount(0f)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to create Wayland settings dialog", e)
+            dialog.dismiss()
         }
     }
 
