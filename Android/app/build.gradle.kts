@@ -226,12 +226,6 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.8.2")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.11.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
-    implementation("androidx.lifecycle:lifecycle-viewmodel:2.9.4")
-    implementation("androidx.savedstate:savedstate-ktx:1.3.2")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
-    implementation("androidx.lifecycle:lifecycle-viewmodel:2.9.4")
-    implementation("androidx.savedstate:savedstate-ktx:1.3.2")
 
     // Removed App Startup library - direct initialization in Application.onCreate() is faster
     // Eliminates ContentProvider overhead (~5-10ms saved)
