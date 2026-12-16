@@ -23,25 +23,25 @@ These kernels take the options as they are, with no ABI to protect. Four steps.
 Add these to your device's defconfig, or keep them as a fragment and merge it at build time:
 
 ```makefile
-# Kernel configurations for full DroidSpaces support
+# Droidspaces kernel options for non-GKI kernels
 # Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
 
-# IPC mechanisms
+# IPC
 CONFIG_SYSCTL=y
 CONFIG_SYSVIPC=y
 CONFIG_POSIX_MQUEUE=y
 
-# Core namespace support
+# Namespaces
 CONFIG_NAMESPACES=y
 CONFIG_PID_NS=y
 CONFIG_UTS_NS=y
 CONFIG_IPC_NS=y
 
-# Seccomp support
+# System call filter
 CONFIG_SECCOMP=y
 CONFIG_SECCOMP_FILTER=y
 
-# Control groups support
+# Cgroups
 CONFIG_CGROUPS=y
 CONFIG_CGROUP_DEVICE=y
 CONFIG_CGROUP_SCHED=y
@@ -49,37 +49,30 @@ CONFIG_FAIR_GROUP_SCHED=y
 CONFIG_CGROUP_FREEZER=y
 CONFIG_CGROUP_NET_PRIO=y
 
-# Resource limits: --memory, --cpus, --pids-limit, --cpuset-cpus, in that
-# order, then the accounting that reports CPU usage on kernels before 4.15.
-# Optional: a limit whose option is missing is skipped with a warning
+# Optional: memory, swap, CPU and process limits, pinning to cores, CPU usage
 CONFIG_MEMCG=y
-# Keeps a memory-limited container out of swap. Before 6.1 only; before 5.8
-# also boot with swapaccount=1 unless CONFIG_MEMCG_SWAP_ENABLED=y
 CONFIG_MEMCG_SWAP=y
 CONFIG_CFS_BANDWIDTH=y
 CONFIG_CGROUP_PIDS=y
-# 6.12 and later also need CONFIG_CPUSETS_V1=y where cpuset is mounted as v1,
-# which on Android it always is
 CONFIG_CPUSETS=y
 CONFIG_CGROUP_CPUACCT=y
 
-# Device filesystem support
+# Hardware access
 CONFIG_DEVTMPFS=y
 
-# Overlay filesystem support (required for volatile mode)
+# Volatile mode
 CONFIG_OVERLAY_FS=y
 
-# Enable xattr, posix acl support on tmpfs
-# For NixOS support
+# NixOS
 CONFIG_TMPFS_POSIX_ACL=y
 CONFIG_TMPFS_XATTR=y
 
-# Firmware loading support
+# Firmware loading
 CONFIG_FW_LOADER=y
 CONFIG_FW_LOADER_USER_HELPER=y
 CONFIG_FW_LOADER_COMPRESS=y
 
-# Droidspaces Network Isolation Support - NAT/none modes
+# Network isolation: the NAT, gateway and none modes
 CONFIG_NET_NS=y
 CONFIG_VETH=y
 CONFIG_BRIDGE=y
@@ -100,12 +93,12 @@ CONFIG_NF_NAT_REDIRECT=y
 CONFIG_IP_ADVANCED_ROUTER=y
 CONFIG_IP_MULTIPLE_TABLES=y
 
-# legacy compat
+# The same on older kernels, where these are separate options
 CONFIG_NF_CONNTRACK_IPV4=y
 CONFIG_NF_NAT_IPV4=y
 CONFIG_IP_NF_NAT=y
 
-# IPv6 in NAT mode (NAT66). Optional: without these, NAT containers are IPv4 only
+# Optional: IPv6 in NAT mode
 CONFIG_IPV6=y
 CONFIG_IPV6_MULTIPLE_TABLES=y
 CONFIG_IP6_NF_IPTABLES=y
@@ -114,18 +107,17 @@ CONFIG_IP6_NF_MANGLE=y
 CONFIG_IP6_NF_NAT=y
 CONFIG_IP6_NF_TARGET_MASQUERADE=y
 
-# legacy compat
+# The same on older kernels
 CONFIG_NF_CONNTRACK_IPV6=y
 CONFIG_NF_NAT_IPV6=y
 
-# Macvlan mode (--net=macvlan): a container straight on a wired LAN.
-# Optional: without it, macvlan mode is unavailable
+# Optional: macvlan mode
 CONFIG_MACVLAN=y
 
-# Disable this on older kernels to make internet work
+# Must be off, or containers have no internet
 CONFIG_ANDROID_PARANOID_NETWORK=n
 
-# Fix for docker unsafe procfs error
+# Unprivileged containers, Allow Sandboxing and Docker
 CONFIG_USER_NS=y
 ```
 
@@ -134,7 +126,7 @@ CONFIG_USER_NS=y
 Only needed to run UFW or Fail2Ban inside a container, as in the [home server recipe](Cool-things-you-can-do.md#a-phone-as-a-home-server-reachable-from-anywhere):
 
 ```makefile
-# UFW & FAIL2BAN CORE
+# UFW and Fail2Ban
 CONFIG_NETFILTER_XT_MATCH_COMMENT=y
 CONFIG_NETFILTER_XT_MATCH_STATE=y
 CONFIG_NETFILTER_XT_MATCH_CONNTRACK=y
@@ -199,8 +191,10 @@ Edit `arch/arm64/configs/gki_defconfig` in place rather than adding a fragment. 
 > These options are ABI-safe together with the Step 1 patches. Do not turn on anything beyond them. The two resource limit options at the end are commented out on purpose; see [CPU and process limits on GKI](#cpu-and-process-limits-on-gki) before touching them.
 
 ```makefile
-# Kernel configurations for full DroidSpaces support for GKI
+# Droidspaces kernel options for GKI kernels
 # Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
+
+# Only together with the kABI patches from the guide. Without them the phone bootloops.
 
 # IPC
 CONFIG_SYSVIPC=y
@@ -210,50 +204,42 @@ CONFIG_POSIX_MQUEUE=y
 CONFIG_IPC_NS=y
 CONFIG_PID_NS=y
 
-# HW Access Support
+# Hardware access
 CONFIG_DEVTMPFS=y
 
-# Networking (Enhanced NAT support)
+# NAT mode
 CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=y
 
-# --- Below configs are optional but recommended ---
+# Everything below is optional
 
-# Fix for docker unsafe procfs error
+# Unprivileged containers, Allow Sandboxing and Docker
 CONFIG_USER_NS=y
 
-# IPv6 in NAT mode (NAT66)
+# IPv6 in NAT mode
 CONFIG_IP6_NF_NAT=y
 CONFIG_IP6_NF_TARGET_MASQUERADE=y
 
-# Macvlan mode (--net=macvlan). kABI-safe: on a 5.15 GKI tree it changed none
-# of the 8423 exported symbols, and the driver is self-contained
+# Macvlan mode
 CONFIG_MACVLAN=y
 
-# UFW support
+# UFW
 CONFIG_IP_NF_TARGET_REJECT=y
 CONFIG_IP6_NF_TARGET_REJECT=y
 CONFIG_NETFILTER_XT_TARGET_LOG=y
 CONFIG_NETFILTER_XT_MATCH_RECENT=y
 
-# Fail2ban support
+# Fail2Ban
 CONFIG_IP_SET=y
 CONFIG_IP_SET_HASH_IP=y
 CONFIG_IP_SET_HASH_NET=y
 CONFIG_NETFILTER_XT_SET=y
 
-# Enable xattr, posix acl support on tmpfs
-# For NixOS support
+# NixOS
 CONFIG_TMPFS_POSIX_ACL=y
 CONFIG_TMPFS_XATTR=y
 
-# Resource limits: --cpus and --pids-limit. CONFIG_MEMCG, and CONFIG_CPUSETS for
-# --cpuset-cpus, are already on in GKI.
-# These two BREAK the kABI and no patch covers them: they resize scheduler and
-# cgroup structures, which changes the CRC of thousands of exported symbols.
-# Stock vendor modules then refuse to load and the device bootloops.
-# Leave them commented out unless you rebuild EVERY kernel module from the
-# same source and flash vendor_boot, vendor_dlkm and system_dlkm together
-# with the new boot.img, all at once.
+# CPU and process limits. These two break the kABI and no patch covers that: leave them
+# off unless you also rebuild and flash every kernel module, or the phone bootloops.
 # CONFIG_CFS_BANDWIDTH=y
 # CONFIG_CGROUP_PIDS=y
 ```
@@ -268,7 +254,7 @@ Build with Bazel, the AOSP build scripts or plain `make`, whichever your tree us
 
 Turn them on only if you can rebuild every kernel module on the device from the same source tree and configuration, and flash them in `vendor_boot`, `vendor_dlkm` and `system_dlkm` together with the new `boot.img`, all at once. If any module is a prebuilt with no source, you cannot. Do not disable `CONFIG_MODVERSIONS` or force-load modules to get past the check; the structures really did change.
 
-Without these two options everything else works. `--cpus` and `--pids-limit` are skipped with a warning and the app greys out the two toggles. Memory limits need only `CONFIG_MEMCG`, which GKI already has. Keeping a limited container out of swap also needs `CONFIG_MEMCG_SWAP`, plus `swapaccount=1` on the kernel command line before 5.8 unless `CONFIG_MEMCG_SWAP_ENABLED` is set; without it the container can still spill into swap past its limit, the start log says so, and the app greys out **Allow swap**.
+Without these two options everything else works. `--cpus` and `--pids-limit` are skipped with a warning and the app greys out the two toggles. Memory limits and pinning to cores need `CONFIG_MEMCG` and `CONFIG_CPUSETS`, which GKI already has. Keeping a limited container out of swap also needs `CONFIG_MEMCG_SWAP`, plus `swapaccount=1` on the kernel command line before 5.8 unless `CONFIG_MEMCG_SWAP_ENABLED` is set; without it the container can still spill into swap past its limit, the start log says so, and the app greys out **Allow swap**.
 
 ## If you cannot flash a kernel
 
@@ -298,9 +284,9 @@ Use a build made for your exact kernel version. Modules do not stay loaded acros
 | Root privileges, Linux version | root, kernel 3.10 or newer | Containers cannot start. |
 | PID, mount, UTS and IPC namespaces | `CONFIG_NAMESPACES`, `CONFIG_PID_NS`, `CONFIG_UTS_NS`, `CONFIG_IPC_NS` | Containers cannot start. |
 | pivot_root, procfs, sysfs | always present | Containers cannot start. |
-| Seccomp | `CONFIG_SECCOMP`, `CONFIG_SECCOMP_FILTER` | Containers start with a warning but without Droidspaces' system call filter, and on kernels before 5.0 without the fix for "Required key not available". |
+| Seccomp | `CONFIG_SECCOMP`, `CONFIG_SECCOMP_FILTER` | Privileged containers start with a warning but without Droidspaces' system call filter, unprivileged ones do not start, and on kernels before 5.0 without the fix for "Required key not available". |
 | devtmpfs | `CONFIG_DEVTMPFS` | Hardware access mode gets a plain `/dev` without the host's GPU and other hardware nodes. |
-| Cgroup v2 | `CONFIG_CGROUPS`, kernel 4.5 or newer | Containers get cgroup v1, and systemd 258 and newer refuse to boot on it. |
+| Cgroup v2 | `CONFIG_CGROUPS`, kernel 4.5 or newer | Containers get cgroup v1, and systemd 258 and newer refuse to boot on it. [Unprivileged containers](Features.md#unprivileged-container) are unavailable. |
 | Cgroup namespace | `CONFIG_CGROUPS`, kernel 4.6 or newer | A container sees its cgroups under their host paths instead of at the root. |
 | New mount API | kernel 5.2, `fsopen()` and friends | systemd 259 and newer keep service credentials in a plain directory and `ProtectProc=` does nothing. On such a container Droidspaces answers EPERM for these calls so systemd takes those fallbacks instead of failing, and gives every unit and login shell `LIBMOUNT_FORCE_MOUNT2=always` so `mount` keeps using the classic call. A `mount` run behind an environment reset, `sudo` for one, needs that variable passed along. Older systemd is left alone. |
 | Loop device, ext4 | `CONFIG_BLK_DEV_LOOP`, `CONFIG_EXT4_FS` | Sparse image containers cannot mount. |
@@ -310,7 +296,7 @@ Use a build made for your exact kernel version. Modules do not stay loaded acros
 | Macvlan | `CONFIG_MACVLAN` | Macvlan mode is unavailable. |
 | OverlayFS | `CONFIG_OVERLAY_FS` | Volatile mode is unavailable. |
 | FUSE, TUN | `CONFIG_FUSE_FS`, `CONFIG_TUN` | FUSE filesystems and VPNs inside the container do not work. |
-| User namespaces | `CONFIG_USER_NS` | **Allow Sandboxing** is unavailable. |
+| User namespaces | `CONFIG_USER_NS` | [Unprivileged containers](Features.md#unprivileged-container) and **Allow Sandboxing** are unavailable. |
 | Memory, CPU and process limits, pinning to cores | `CONFIG_MEMCG`, `CONFIG_CFS_BANDWIDTH`, `CONFIG_CGROUP_PIDS`, `CONFIG_CPUSETS` (with `CONFIG_CPUSETS_V1` on 6.12 and later where cpuset is v1), and no `cgroup_disable=` for them on the kernel command line | That limit is skipped. |
 | Swap limit | `CONFIG_MEMCG_SWAP` with swap accounting on, `swapaccount=1` before 5.8 | A memory-limited container can still use swap. |
 | CPU usage accounting | `CONFIG_CGROUP_CPUACCT` on kernels before 4.15 | `info` shows no CPU usage, and a CPU-limited container sees the host's figures in `/proc/stat`. |
@@ -327,6 +313,12 @@ Use a build made for your exact kernel version. Modules do not stay loaded acros
 ### Modern systemd on 4.x and 5.4 kernels
 
 systemd 258 raised its minimum kernel to 5.4, and systemd 260 raised it to 5.10. [droidspaces-backports](https://github.com/Droidspaces/droidspaces-backports) has the kernel patches that boot systemd 258 to 262 on 4.9, 4.14, 4.19 and 5.4 kernels, and a probe that tells you which ones your tree needs. A 5.4 kernel needs them only for systemd 260 and newer. The rest of the fix is in Droidspaces 7.2.0 and newer: the New mount API row above. If you would rather not touch the kernel, use a distribution with systemd 257 or older.
+
+### Unprivileged containers on 4.x kernels
+
+Google's Android kernels up to 4.14, and some vendors' 4.19 kernels, only let the device's own root open raw network sockets. An [unprivileged container](Features.md#unprivileged-container) on one boots, but systemd-networkd drops its network and `iptables` refuses to run. Turning `CONFIG_ANDROID_PARANOID_NETWORK` off does not help.
+
+[droidspaces-backports](https://github.com/Droidspaces/droidspaces-backports) has the fix for 4.9, 4.14 and 4.19, a patch that puts mainline's check back in two places. Run its `tools/probe-kernel.sh` on your tree: `userns_raw_socket no` means you need it. Privileged containers do not.
 
 ## Where to ask
 
