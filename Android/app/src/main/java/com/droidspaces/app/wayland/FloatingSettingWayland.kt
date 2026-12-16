@@ -1,8 +1,15 @@
 
 package com.droidspaces.app.wayland
 
+import android.app.Activity
 import android.app.Dialog
 import android.content.Context
+import android.content.ContextWrapper
+
+import androidx.lifecycle.ViewTreeLifecycleOwner
+import androidx.lifecycle.ViewTreeViewModelStoreOwner
+import androidx.savedstate.ViewTreeSavedStateRegistryOwner
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
 import android.util.Log
@@ -43,6 +50,24 @@ import androidx.compose.ui.unit.sp
 private val WAYLAND_SCALE_VALUES = listOf(
     100, 125, 150, 175, 200, 225, 250
 )
+private fun Context.findActivity(): Activity? {
+    var current: Context = this
+
+    while (true) {
+        when (current) {
+            is Activity -> return current
+
+            is ContextWrapper -> {
+                val base = current.baseContext
+                if (base === current) return null
+                current = base
+            }
+
+            else -> return null
+        }
+    }
+}
+
 object FloatingSettingWayland {
 
     private const val TAG = "FloatingSettingWayland"
