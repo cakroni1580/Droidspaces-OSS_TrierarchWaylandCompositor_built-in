@@ -124,15 +124,14 @@ fun ContainerConfigForm(
         var s = HostCapabilities.coerce(caps, state)
         // Asked of the corrected value: the pass above may just have cleared the flags.
         if (seccompOff(s.privileged) && usernsSupported) s = s.copy(allowSandboxing = true)
-        if (s != state) onStateChange(s)
-    }
-    
-    if (!waylandCompositorEnabled && s.enableWayland) {
+        if (!waylandCompositorEnabled && s.enableWayland) {
             s = s.copy(enableWayland = false)
         }
         if ((s.enableTermuxX11 || s.enableAnland) && s.enableWayland) {
             s = s.copy(enableWayland = false)
         }
+        if (s != state) onStateChange(s)
+    }
 
     if (showHwAccessDialog) {
         HardwareAccessDialog(
