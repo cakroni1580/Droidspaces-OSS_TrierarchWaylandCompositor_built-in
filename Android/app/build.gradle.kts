@@ -229,8 +229,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
     implementation("androidx.lifecycle:lifecycle-viewmodel:2.9.4")
     implementation("androidx.savedstate:savedstate-ktx:1.3.2")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
-    implementation("androidx.lifecycle:lifecycle-viewmodel:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
+    implementation("androidx.lifecycle:lifecycle-viewmodel:2.9.4")
     implementation("androidx.savedstate:savedstate-ktx:1.3.2")
 
     // Removed App Startup library - direct initialization in Application.onCreate() is faster
