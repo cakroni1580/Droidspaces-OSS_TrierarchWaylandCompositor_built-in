@@ -63,42 +63,37 @@ object FloatingSettingWayland {
         val dialog = Dialog(activity)
 
         try {
-            // Initialize Dialog window first.
-            dialog.show()
+            // CONTEXT NOTE:
+            // Configure the Dialog content and lifecycle tree before first display.
+            // This avoids attaching ComposeView before its lifecycle owners exist.
 
             val window = dialog.window
-            if (window == null) {
-                Log.e(TAG, "Dialog window is unavailable")
-                dialog.dismiss()
-                return
-            }
+                ?: run {
+                   Log.e(TAG, "Dialog window is unavailable")
+                   return
+                }
 
-            val decorView = window.decorView
+           val decorView = window.decorView
 
-            // IMPORTANT:
-            // Install all required owners on the parent view tree.
-            ViewTreeLifecycleOwner.set(decorView, activity)
-            ViewTreeSavedStateRegistryOwner.set(decorView, activity)
-            ViewTreeViewModelStoreOwner.set(decorView, activity)
+           ViewTreeLifecycleOwner.set(decorView, activity)
+           ViewTreeSavedStateRegistryOwner.set(decorView, activity)
+           ViewTreeViewModelStoreOwner.set(decorView, activity)
 
-            window.apply {
-                setBackgroundDrawable(
-                    ColorDrawable(AndroidColor.TRANSPARENT)
-                )
+           window.setBackgroundDrawable(
+              ColorDrawable(AndroidColor.TRANSPARENT)
+           )
 
-                setLayout(
-                    WindowManager.LayoutParams.MATCH_PARENT,
-                    WindowManager.LayoutParams.WRAP_CONTENT
-                )
+            window.setLayout(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.WRAP_CONTENT
+            )
 
-                setGravity(Gravity.BOTTOM)
-                setDimAmount(0f)
-            }
+             window.setGravity(Gravity.BOTTOM)
+             window.setDimAmount(0f)
 
-            val composeView = ComposeView(activity).apply {
+             val composeView = ComposeView(activity).apply {
                 setViewCompositionStrategy(
-                    androidx.compose.ui.platform.ViewCompositionStrategy
-                        .DisposeOnDetachedFromWindow
+                   ViewCompositionStrategy.DisposeOnDetachedFromWindow
                 )
 
                 setContent {
@@ -106,37 +101,32 @@ object FloatingSettingWayland {
                         WaylandSettingsContent(
                             currentRenderer =
                                 RendererSettingWayland.savedRenderer(appContext),
-
                             currentMode =
                                 WaylandBridge.savedBufferMode(appContext),
-
                             currentScale =
                                 WaylandBridge.savedDesktopScale(appContext),
-
                             onDismiss = {
-                                dialog.dismiss()
-                            },
-
-                            onApply = { renderer, mode, scale ->
-                                applySettings(
-                                    context = activity,
-                                    appContext = appContext,
-                                    renderer = renderer,
-                                    mode = mode,
-                                    scale = scale
-                                )
-
-                                dialog.dismiss()
-                            }
-                        )
-                    }
+                               dialog.dismiss()
+                         },
+                         onApply = { renderer, mode, scale ->
+                            applySettings(
+                                context = activity,
+                                appContext = appContext,
+                                renderer = renderer,
+                                mode = mode,
+                                scale = scale
+                            )
+                            dialog.dismiss()
+                        }
+                    )
                 }
             }
+        }
 
-            // decorView already has LifecycleOwner before this attachment.
-            dialog.setContentView(composeView)
+        dialog.setContentView(composeView)
+        dialog.show()
 
-            Log.i(TAG, "Wayland settings dialog attached")
+        Log.i(TAG, "Wayland settings dialog displayed")
 
         } catch (e: Exception) {
             Log.e(TAG, "Failed to create Wayland settings dialog", e)
