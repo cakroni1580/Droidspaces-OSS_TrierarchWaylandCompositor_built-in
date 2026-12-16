@@ -33,6 +33,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.StrokeCap
 
 /**
  * CONTEXT NOTE:
@@ -688,3 +694,171 @@ private fun SectionLabel(text: String) {
         fontWeight = FontWeight.SemiBold
     )
 }
+@Composable
+private fun DesktopScaleSlider(
+    value: Int,
+    onValueChange: (Int) -> Unit
+) {
+    val values = WAYLAND_SCALE_VALUES
+    val scheme = MaterialTheme.colorScheme
+
+    val selectedIndex = values.indexOf(value).coerceAtLeast(0)
+    val lastIndex = (values.size - 1).coerceAtLeast(1)
+
+    // Memetakan posisi sentuhan ke salah satu dari tujuh nilai diskrit.
+    fun indexFromPosition(x: Float, width: Float): Int {
+        val inset = 10.dp.value
+        val density = androidx.compose.ui.platform.LocalDensity.current.density
+        val insetPx = inset * density
+        val usableWidth = (width - insetPx * 2).coerceAtLeast(1f)
+
+        val fraction = ((x - insetPx) / usableWidth).coerceIn(0f, 1f)
+        return (fraction * lastIndex).roundToInt()
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "DESKTOP SCALE",
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant,
+                fontWeight = FontWeight.Medium
+            )
+
+            Text(
+                text = "$value%",
+                style = MaterialTheme.typography.titleMedium,
+                color = scheme.primary,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                // Tap untuk memilih nilai terdekat.
+                .pointerInput(values) {
+                    detectTapGestures { position ->
+                        val index = indexFromPosition(
+                            position.x,
+                            size.width.toFloat()
+                        )
+                        onValueChange(values[index])
+                    }
+                }
+                // Drag untuk menggeser thumb.
+                .pointerInput(values) {
+                    detectDragGestures(
+                        onDragStart = { position ->
+                            val index = indexFromPosition(
+                                position.x,
+                                size.width.toFloat()
+                            )
+                            onValueChange(values[index])
+                        },
+                        onDrag = { change, _ ->
+                            change.consume()
+
+                            val index = indexFromPosition(
+                                change.position.x,
+                                size.width.toFloat()
+                            )
+                            onValueChange(values[index])
+                        }
+                    )
+                }
+        ) {
+            val inset = 10.dp.toPx()
+            val centerY = size.height / 2f
+            val trackStart = inset
+            val trackEnd = size.width - inset
+            val trackWidth = trackEnd - trackStart
+
+            val trackThickness = 5.dp.toPx()
+            val tickRadius = 1.5.dp.toPx()
+            val thumbRadius = 8.dp.toPx()
+
+            val thumbX = trackStart +
+                (selectedIndex.toFloat() / lastIndex) * trackWidth
+
+            // Track utama.
+            drawLine(
+                color = scheme.outlineVariant,
+                start = Offset(trackStart, centerY),
+                end = Offset(trackEnd, centerY),
+                strokeWidth = trackThickness,
+                cap = StrokeCap.Round
+            )
+
+            // Track aktif sampai posisi thumb.
+            drawLine(
+                color = scheme.primary,
+                start = Offset(trackStart, centerY),
+                end = Offset(thumbX, centerY),
+                strokeWidth = trackThickness,
+                cap = StrokeCap.Round
+            )
+
+            // Tick dots kecil berada tepat di tengah track.
+            values.indices.forEach { index ->
+                val tickX = trackStart +
+                    (index.toFloat() / lastIndex) * trackWidth
+
+                drawCircle(
+                    color = if (index <= selectedIndex) {
+                        scheme.onPrimary
+                    } else {
+                        scheme.surface
+                    },
+                    radius = tickRadius,
+                    center = Offset(tickX, centerY)
+                )
+            }
+
+            // Thumb besar digambar terakhir agar menutupi tick aktif.
+            drawCircle(
+                color = scheme.surface,
+                radius = thumbRadius + 2.dp.toPx(),
+                center = Offset(thumbX, centerY)
+            )
+
+            drawCircle(
+                color = scheme.primary,
+                radius = thumbRadius,
+                center = Offset(thumbX, centerY)
+            )
+        }
+
+        // Label nilai tetap ditampilkan di bawah slider.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            values.forEachIndexed { index, scale ->
+                Text(
+                    text = scale.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (index == selectedIndex) {
+                        scheme.primary
+                    } else {
+                        scheme.onSurfaceVariant
+                    },
+                    fontWeight = if (index == selectedIndex) {
+                        FontWeight.Bold
+                    } else {
+                        FontWeight.Normal
+                    }
+                )
+            }
+        }
+    }
+}
+
