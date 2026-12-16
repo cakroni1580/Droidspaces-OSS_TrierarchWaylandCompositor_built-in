@@ -197,7 +197,7 @@ object FloatingSettingWayland {
 
                  val dialogWidth = minOf(
                      screenWidth - (horizontalMargin * 2),
-                     (440 * displayMetrics.density).toInt()
+                     (460 * displayMetrics.density).toInt()
                  )
 
                  setLayout(
@@ -447,9 +447,10 @@ private fun WaylandSettingsContent(
             ) {
                 Column {
                     Text(
-                        text = "Wayland Settings",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold
+                         text = "Wayland Settings",
+                         style = MaterialTheme.typography.titleLarge,
+                         fontWeight = FontWeight.Bold,
+                         color = scheme.onSurface
                     )
 
                     Text(
