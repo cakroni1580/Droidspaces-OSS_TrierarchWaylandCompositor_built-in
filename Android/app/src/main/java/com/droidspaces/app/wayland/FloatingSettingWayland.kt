@@ -40,14 +40,12 @@ import androidx.compose.ui.unit.sp
  *
  * All panel surfaces and selection backgrounds use alpha.
  */
+private val WAYLAND_SCALE_VALUES = listOf(
+    100, 125, 150, 175, 200, 225, 250
+)
 object FloatingSettingWayland {
 
     private const val TAG = "FloatingSettingWayland"
-
-    private val scaleValues = listOf(
-        100, 125, 150, 175, 200, 225, 250
-    )
-
     fun show(context: Context) {
         val appContext = context.applicationContext
 
@@ -513,7 +511,7 @@ private fun WaylandSettingsContent(
 
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    scaleValues.forEach { scale ->
+                    WAYLAND_SCALE_VALUES.forEach { scale ->
 
                         FilterChip(
                             selected = selectedScale == scale,
