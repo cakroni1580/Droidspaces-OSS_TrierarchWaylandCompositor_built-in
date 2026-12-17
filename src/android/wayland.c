@@ -77,7 +77,7 @@ static int ds_is_virgl_renderer_selected(void) {
     FILE *file = fopen(DS_RENDERER_PREFS_XML, "r");
 
     if (!file) {
-        ds_warn("[Wayland][VirGL] cannot open renderer preferences: %s",
+        ds_log("[Wayland][VirGL] cannot open renderer preferences: %s",
                 strerror(errno));
         return -1;
     }
@@ -91,7 +91,7 @@ static int ds_is_virgl_renderer_selected(void) {
     fclose(file);
 
     if (read_error || extra != EOF) {
-        ds_warn("[Wayland][VirGL] invalid or oversized preferences XML");
+        ds_log("[Wayland][VirGL] invalid or oversized preferences XML");
         return -1;
     }
 
@@ -103,7 +103,7 @@ static int ds_is_virgl_renderer_selected(void) {
     char *content = strstr(xml, tag);
 
     if (!content) {
-        ds_warn("[Wayland][VirGL] graphics_renderer preference not found");
+        ds_log("[Wayland][VirGL] graphics_renderer preference not found");
         return -1;
     }
 
@@ -112,7 +112,7 @@ static int ds_is_virgl_renderer_selected(void) {
     char *end = strstr(content, "</string>");
 
     if (!end) {
-        ds_warn("[Wayland][VirGL] graphics_renderer entry incomplete");
+        ds_log("[Wayland][VirGL] graphics_renderer entry incomplete");
         return -1;
     }
 
@@ -136,7 +136,7 @@ static void ds_unmount_virgl_runtime(void) {
     if (umount2(DS_VIRGL_RUNTIME_TARGET, MNT_DETACH) == 0) {
         ds_log("[Wayland][VirGL] runtime directory unmounted");
     } else if (errno != EINVAL && errno != ENOENT) {
-        ds_warn("[Wayland][VirGL] runtime unmount failed: %s",
+        ds_log("[Wayland][VirGL] runtime unmount failed: %s",
                 strerror(errno));
     }
 }
@@ -165,7 +165,7 @@ static int ds_setup_virgl_runtime(void) {
 
     if (stat(DS_VIRGL_RUNTIME_SOURCE, &source_st) < 0 ||
         !S_ISDIR(source_st.st_mode)) {
-        ds_warn("[Wayland][VirGL] host runtime directory unavailable: %s",
+        ds_log("[Wayland][VirGL] host runtime directory unavailable: %s",
                 DS_VIRGL_RUNTIME_SOURCE);
         return -1;
     }
@@ -185,7 +185,7 @@ static int ds_setup_virgl_runtime(void) {
     );
 
     if (socket_len < 0 || (size_t)socket_len >= sizeof(socket_path)) {
-        ds_warn("[Wayland][VirGL] socket path exceeds PATH_MAX");
+        ds_log("[Wayland][VirGL] socket path exceeds PATH_MAX");
         return -1;
     }
 
@@ -193,7 +193,7 @@ static int ds_setup_virgl_runtime(void) {
 
     if (lstat(socket_path, &socket_st) < 0 ||
         !S_ISSOCK(socket_st.st_mode)) {
-        ds_warn("[Wayland][VirGL] host vtest socket unavailable: %s",
+        ds_log("[Wayland][VirGL] host vtest socket unavailable: %s",
                 socket_path);
         return -1;
     }
@@ -205,7 +205,7 @@ static int ds_setup_virgl_runtime(void) {
     ds_unmount_virgl_runtime();
 
     if (mkdir_p(DS_VIRGL_RUNTIME_TARGET, 0777) < 0) {
-        ds_warn("[Wayland][VirGL] cannot create runtime mountpoint: %s",
+        ds_log("[Wayland][VirGL] cannot create runtime mountpoint: %s",
                 strerror(errno));
         return -1;
     }
@@ -215,7 +215,7 @@ static int ds_setup_virgl_runtime(void) {
               NULL,
               MS_BIND,
               NULL) < 0) {
-        ds_warn("[Wayland][VirGL] runtime directory bind failed: %s -> %s: %s",
+        ds_log("[Wayland][VirGL] runtime directory bind failed: %s -> %s: %s",
                 DS_VIRGL_RUNTIME_SOURCE,
                 DS_VIRGL_RUNTIME_TARGET,
                 strerror(errno));
