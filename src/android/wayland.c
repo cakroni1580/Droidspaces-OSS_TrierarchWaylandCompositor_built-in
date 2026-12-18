@@ -59,6 +59,8 @@ static char *ds_trim(char *str) {
  */
 #define DS_VIRGL_RUNTIME_SOURCE DS_APP_DST "/virgl-run"
 #define DS_VIRGL_RUNTIME_TARGET "run/wayland/socket"
+#define DS_VIRGL_VTEST_SOCKET_SOURCE DS_APP_DST "/wayland/runtime/tvgd.sock"
+#define DS_VIRGL_VTEST_SOCKET_TARGET "run/wayland/socket/tvgd.sock"
 #define DS_IME_RUNTIME_SOURCE DS_APP_DST "/wayland/runtime/ime"
 #define DS_IME_RUNTIME_TARGET "run/wayland/ime"
 #define DS_IME_BRIDGE_NAME "trierarch-wayland-ime-bridge"
@@ -130,13 +132,18 @@ static int ds_is_virgl_renderer_selected(void) {
     return selected ? 1 : 0;
 }
 
-/*
- * Detach only the VirGL runtime directory mount.
- *
- * This does not stop the Android server. Server lifecycle belongs
- * to the Android host controller.
- */
+static void ds_unmount_virgl_vtest_socket(void) {
+    if (umount2(DS_VIRGL_VTEST_SOCKET_TARGET, MNT_DETACH) == 0) {
+        ds_log("[Wayland][VirGL] vtest socket unmounted");
+    } else if (errno != EINVAL && errno != ENOENT) {
+        ds_warn("[Wayland][VirGL] vtest socket unmount failed: %s",
+                strerror(errno));
+    }
+}
 static void ds_unmount_virgl_runtime(void) {
+    // Child socket mount must be detached before its parent directory.
+    ds_unmount_virgl_vtest_socket();
+
     if (umount2(DS_VIRGL_RUNTIME_TARGET, MNT_DETACH) == 0) {
         ds_log("[Wayland][VirGL] runtime directory unmounted");
     } else if (errno != EINVAL && errno != ENOENT) {
@@ -224,6 +231,58 @@ static int ds_setup_virgl_runtime(void) {
     ds_log("[Wayland][VirGL] host runtime exposed: %s -> /%s",
            DS_VIRGL_RUNTIME_SOURCE,
            DS_VIRGL_RUNTIME_TARGET);
+    struct stat vtest_st;
+
+    if (stat(DS_VIRGL_VTEST_SOCKET_SOURCE, &vtest_st) < 0) {
+        ds_warn("[Wayland][VirGL] primary vtest socket unavailable: %s: %s",
+                DS_VIRGL_VTEST_SOCKET_SOURCE,
+                strerror(errno));
+        ds_unmount_virgl_runtime();
+        return -1;
+    }
+
+    if (!S_ISSOCK(vtest_st.st_mode)) {
+        ds_warn("[Wayland][VirGL] primary vtest endpoint is not a Unix socket");
+        ds_unmount_virgl_runtime();
+        return -1;
+    }
+    if ((vtest_st.st_mode & 0777) != 0666) {
+        ds_warn(
+            "[Wayland][VirGL] vtest socket permission must be 0666; actual=%04o",
+            vtest_st.st_mode & 07777
+        );
+
+        ds_unmount_virgl_runtime();
+        return -1;
+    }
+
+    if (ds_bind_mount_socket(
+            DS_VIRGL_VTEST_SOCKET_SOURCE,
+            DS_VIRGL_VTEST_SOCKET_TARGET,
+            0,
+            "VirGL vtest") < 0) {
+        ds_warn("[Wayland][VirGL] primary vtest socket bind failed");
+
+        ds_unmount_virgl_runtime();
+        return -1;
+    }
+
+    struct stat guest_vtest_st;
+
+    if (stat(DS_VIRGL_VTEST_SOCKET_TARGET, &guest_vtest_st) < 0 ||
+        !S_ISSOCK(guest_vtest_st.st_mode)) {
+        ds_warn("[Wayland][VirGL] guest vtest socket verification failed");
+
+        ds_unmount_virgl_runtime();
+        return -1;
+    }
+
+    ds_log(
+        "[Wayland][VirGL] primary vtest socket exposed: %s -> /%s mode=%04o",
+        DS_VIRGL_VTEST_SOCKET_SOURCE,
+        DS_VIRGL_VTEST_SOCKET_TARGET,
+        guest_vtest_st.st_mode & 07777
+    );
 
     return 0;
 }
