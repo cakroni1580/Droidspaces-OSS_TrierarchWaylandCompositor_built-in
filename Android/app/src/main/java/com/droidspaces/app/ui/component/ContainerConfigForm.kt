@@ -124,14 +124,28 @@ fun ContainerConfigForm(
         var s = HostCapabilities.coerce(caps, state)
         // Asked of the corrected value: the pass above may just have cleared the flags.
         if (seccompOff(s.privileged) && usernsSupported) s = s.copy(allowSandboxing = true)
-        if (!waylandCompositorEnabled && s.enableWayland) {
-            s = s.copy(enableWayland = false)
-        }
-        if ((s.enableTermuxX11 || s.enableAnland) && s.enableWayland) {
-            s = s.copy(enableWayland = false)
-        }
         if (s != state) onStateChange(s)
     }
+
+    // Display backend exclusivity.
+    // Keep this separate from upstream capability reconciliation.
+    LaunchedEffect(
+        state.enableWayland,
+        state.enableTermuxX11,
+        state.enableAnland,
+        waylandCompositorEnabled
+    ) {
+        if (
+             state.enableWayland &&
+             (
+                 !waylandCompositorEnabled ||
+                 state.enableTermuxX11 ||
+                 state.enableAnland
+             )
+         ) {
+             onStateChange(state.copy(enableWayland = false))
+         }
+     }
 
     if (showHwAccessDialog) {
         HardwareAccessDialog(
