@@ -275,6 +275,8 @@ fun ContainerConfigForm(
                 else ->
                     context.getString(R.string.enable_wayland_description)
             },
+            checked = state.enableWayland,
+            enabled = waylandAllowed,
             onCheckedChange = {
                 clearFocus()
                 onStateChange(state.copy(enableWayland = it))
