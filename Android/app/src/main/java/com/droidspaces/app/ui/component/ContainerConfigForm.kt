@@ -267,9 +267,14 @@ fun ContainerConfigForm(
         SwitchItem(
             icon = Icons.Default.DesktopWindows,
             title = context.getString(R.string.enable_wayland),
-            summary = context.getString(R.string.enable_wayland_description),
-            checked = state.enableWayland,
-            enabled = waylandAllowed,
+            summary = when {
+                !waylandCompositorEnabled ->
+                    context.getString(R.string.wayland_compositor_stopped)
+                state.enableTermuxX11 || state.enableAnland ->
+                    context.getString(R.string.enable_wayland_description)
+                else ->
+                    context.getString(R.string.enable_wayland_description)
+            },
             onCheckedChange = {
                 clearFocus()
                 onStateChange(state.copy(enableWayland = it))
