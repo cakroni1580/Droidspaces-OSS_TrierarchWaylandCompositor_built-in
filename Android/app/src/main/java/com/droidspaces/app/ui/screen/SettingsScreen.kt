@@ -123,9 +123,10 @@ fun SettingsScreen(
         .collectAsStateWithLifecycle(initialValue = prefsManager.treatAs64Bit)
    // Wayland compositor preference.
    // This represents the desired state, not the compositor's runtime state.
-   var isWaylandEnabled by remember {
-       mutableStateOf(prefsManager.isWaylandCompositorEnabled)
-   }
+   val isWaylandEnabled by prefsManager.waylandCompositorEnabledFlow
+    .collectAsStateWithLifecycle(
+        initialValue = prefsManager.isWaylandCompositorEnabled
+    )
 
     // Listen for locale changes and sync daemon mode from disk
     LaunchedEffect(Unit) {
@@ -213,8 +214,9 @@ fun SettingsScreen(
                 checked = isWaylandEnabled,
                 enabled = isRootAvailable,
                 onCheckedChange = { checked ->
-                    isWaylandEnabled = checked
-                    prefsManager.isWaylandCompositorEnabled = checked
+                   // Persist the global preference first. The Flow updates the switch
+                   // and the container configuration reconciliation automatically.
+                   prefsManager.isWaylandCompositorEnabled = checked
 
                    if (checked) {
                        WaylandBridge.start(
