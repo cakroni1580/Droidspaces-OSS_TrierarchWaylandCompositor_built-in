@@ -55,7 +55,10 @@ data class HostCapabilities(
      * [unprivilegedRules] go first. Host networking is not an unprivileged
      * container's to fall back to, so its fallback is NAT, or no network at all.
      */
-    fun coerce(config: ContainerConfigState): ContainerConfigState {
+    fun coerce(
+        config: ContainerConfigState,
+        waylandCompositorEnabled: Boolean = true
+    ): ContainerConfigState {
         val s = unprivilegedRules(config)
         val mode = when {
             s.netMode in supportedNetModes() -> s.netMode
@@ -74,7 +77,10 @@ data class HostCapabilities(
             forceCgroupv1 = s.forceCgroupv1 && has("cgroup2"),
             enableAnland = anland,
             enableTermuxX11 = s.enableTermuxX11 && !anland && has("termux") && has("termux_x11"),
-            enableWayland = s.enableWayland && !anland && !(s.enableTermuxX11 && !anland && has("termux") && has("termux_x11")),
+            enableWayland = s.enableWayland &&
+                waylandCompositorEnabled &&
+                !anland &&
+                !(s.enableTermuxX11 && has("termux") && has("termux_x11")),
             enableVirgl = s.enableVirgl && has("termux"),
             enablePulseaudio = s.enablePulseaudio && has("termux"),
             disableIPv6 = s.disableIPv6 || (mode == "nat" && !has("ipv6_nat"))
@@ -110,9 +116,15 @@ data class HostCapabilities(
          * [coerce] for a caller that may have no probe yet. What an unprivileged
          * container cannot have needs no answer from the kernel, so that part always runs.
          */
-        fun coerce(caps: HostCapabilities?, s: ContainerConfigState): ContainerConfigState =
-            caps?.coerce(s) ?: unprivilegedRules(s)
-
+        fun coerce(
+            caps: HostCapabilities?,
+            s: ContainerConfigState,
+            waylandCompositorEnabled: Boolean = true
+        ): ContainerConfigState =
+            caps?.coerce(s, waylandCompositorEnabled) ?: unprivilegedRules(s).let {
+                if (waylandCompositorEnabled) it
+                else it.copy(enableWayland = false)
+        }
         /**
          * What the backend takes from an unprivileged container at start, with a warning:
          * host networking becomes NAT, and hardware access, cgroup v1, Android storage
