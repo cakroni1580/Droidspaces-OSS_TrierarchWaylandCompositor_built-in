@@ -142,14 +142,11 @@ object VirglHostController {
         binary.setReadable(true, true)
         binary.setExecutable(true, true)
 
-        // Remove only stale sockets owned by this VirGL runtime.
-        listOf(
-            SOCKET_NAME,
-            "present.sock",
-            "release.sock"
-        ).forEach { name ->
-            File(host.runtime, name).delete()
-        }
+        // CONTEXT NOTE:
+        // Bersihkan seluruh Unix socket lama milik runtime VirGL
+        // sebelum server baru membuat listener.
+        // File log dan file non-socket tetap dipertahankan.
+        removeStaleSockets(host.runtime)
 
         val socket = File(host.runtime, SOCKET_NAME)
         val logFile = File(host.runtime, "virgl-host.log")
@@ -238,6 +235,46 @@ object VirglHostController {
             "Timed out waiting for VirGL socket: ${socket.absolutePath}. " +
                 "Check ${logFile.absolutePath}"
         )
+    }
+    /**
+     * CONTEXT NOTE:
+     * Menghapus hanya Unix socket stale milik VirGL.
+     * Menggunakan lstat() agar symbolic link tidak diikuti.
+     */
+    @Synchronized
+    private fun removeStaleSockets(runtime: File) {
+        if (!runtime.isDirectory) {
+            Log.w(TAG, "VirGL runtime directory unavailable: ${runtime.absolutePath}")
+            return
+        }
+
+        val socketNames = listOf(
+            SOCKET_NAME,
+            "present.sock",
+            "release.sock"
+        )
+
+        socketNames.forEach { name ->
+            val socket = File(runtime, name)
+
+            try {
+                val stat = android.system.Os.lstat(socket.absolutePath)
+                val fileType = stat.st_mode and android.system.OsConstants.S_IFMT
+
+                if (fileType != android.system.OsConstants.S_IFSOCK) {
+                    Log.w(TAG, "Preserving non-socket entry: ${socket.absolutePath}")
+                    return@forEach
+                }
+
+                android.system.Os.unlink(socket.absolutePath)
+
+                Log.i(TAG, "Removed stale socket: ${socket.absolutePath}")
+            } catch (e: android.system.ErrnoException) {
+                if (e.errno != android.system.OsConstants.ENOENT) {
+                    Log.e(TAG, "Unable to remove socket: ${socket.absolutePath}", e)
+                }
+            }
+        }
     }
 
     /**
