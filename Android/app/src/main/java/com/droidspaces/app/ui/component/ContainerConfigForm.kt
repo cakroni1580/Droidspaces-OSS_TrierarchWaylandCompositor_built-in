@@ -120,32 +120,20 @@ fun ContainerConfigForm(
     // single state write so the Edit screen sees one change, not several.
     // Keyed on gpu too, so turning GPU or Hardware Access off takes Anland
     // down with it instead of leaving it checked behind a greyed switch.
-    LaunchedEffect(caps, isSeccompDisabled, state.netMode, gpu) {
-        var s = HostCapabilities.coerce(caps, state)
-        // Asked of the corrected value: the pass above may just have cleared the flags.
-        if (seccompOff(s.privileged) && usernsSupported) s = s.copy(allowSandboxing = true)
+    LaunchedEffect(caps, state, waylandCompositorEnabled, usernsSupported) {
+        var s = HostCapabilities.coerce(
+            caps,
+            state,
+            waylandCompositorEnabled
+       )
+
+        // Apply the seccomp correction to the already-normalized state.
+        if (seccompOff(s.privileged) && usernsSupported) {
+            s = s.copy(allowSandboxing = true)
+        }
+
         if (s != state) onStateChange(s)
     }
-
-    // Display backend exclusivity.
-    // Keep this separate from upstream capability reconciliation.
-    LaunchedEffect(
-        state.enableWayland,
-        state.enableTermuxX11,
-        state.enableAnland,
-        waylandCompositorEnabled
-    ) {
-        if (
-             state.enableWayland &&
-             (
-                 !waylandCompositorEnabled ||
-                 state.enableTermuxX11 ||
-                 state.enableAnland
-             )
-         ) {
-             onStateChange(state.copy(enableWayland = false))
-         }
-     }
 
     if (showHwAccessDialog) {
         HardwareAccessDialog(
