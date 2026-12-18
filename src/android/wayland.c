@@ -61,10 +61,14 @@ static char *ds_trim(char *str) {
 #define DS_VIRGL_RUNTIME_TARGET "run/wayland/socket"
 #define DS_IME_RUNTIME_SOURCE DS_APP_DST "/wayland/runtime/ime"
 #define DS_IME_RUNTIME_TARGET "run/wayland/ime"
-
 #define DS_IME_BRIDGE_NAME "trierarch-wayland-ime-bridge"
 #define DS_DMABUF_REPORT_NAME "trierarch-dmabuf-device-report"
 
+#define DS_DMABUF_FEEDBACK_SOCKET_SOURCE \
+    DS_APP_DST "/wayland/runtime/dmabuf-feedback.sock"
+
+#define DS_DMABUF_FEEDBACK_SOCKET_TARGET \
+    "run/wayland/dmabuf-feedback.sock"
 /*
  * Read graphics_renderer directly from Android SharedPreferences.
  *
@@ -150,11 +154,22 @@ static void ds_unmount_virgl_runtime(void) {
 static int ds_setup_virgl_runtime(void) {
     int selected = ds_is_virgl_renderer_selected();
 
-    if (selected != 1) {
-        /*
-         * Do not leave an old VirGL mount active after switching
-         * to auto, llvmpipe, venus, or adreno.
-         */
+    /*
+     * CONTEXT NOTE:
+     * Unknown preference is not an explicit renderer switch.
+     * Preserve an existing runtime mount when SharedPreferences
+     * cannot be read or contains invalid data.
+     */
+    if (selected < 0) {
+        ds_warn("[Wayland][VirGL] renderer selection unknown; "
+                "existing runtime mount preserved");
+        return 0;
+    }
+
+    /*
+     * Only an explicit non-VirGL selection detaches the old mount.
+     */
+    if (selected == 0) {
         ds_unmount_virgl_runtime();
 
         ds_log("[Wayland][VirGL] runtime mount skipped");
@@ -170,33 +185,8 @@ static int ds_setup_virgl_runtime(void) {
         return -1;
     }
 
-    /*
-     * Context note:
-     * The Android host server must create the primary vtest socket
-     * before the guest runtime is exposed.
-     */
-    char socket_path[PATH_MAX];
-
-    int socket_len = snprintf(
-        socket_path,
-        sizeof(socket_path),
-        "%s/tvgd.sock",
-        DS_VIRGL_RUNTIME_SOURCE
-    );
-
-    if (socket_len < 0 || (size_t)socket_len >= sizeof(socket_path)) {
-        ds_log("[Wayland][VirGL] socket path exceeds PATH_MAX");
-        return -1;
-    }
-
-    struct stat socket_st;
-
-    if (lstat(socket_path, &socket_st) < 0 ||
-        !S_ISSOCK(socket_st.st_mode)) {
-        ds_log("[Wayland][VirGL] host vtest socket unavailable: %s",
-                socket_path);
-        return -1;
-    }
+    ds_log("[Wayland][VirGL] validating host runtime directory: %s",
+       DS_VIRGL_RUNTIME_SOURCE);
 
     /*
      * Remove an existing mount before creating a fresh one.
@@ -273,14 +263,8 @@ static int ds_setup_ime_runtime(void) {
         return -1;
     }
 
-    /*
-     * Context note:
-     * Validate both installed executables before exposing the
-     * runtime. The Android Kotlin installer owns their permissions.
-     */
     const char *binaries[] = {
         DS_IME_BRIDGE_NAME,
-        DS_DMABUF_REPORT_NAME,
     };
 
     for (size_t i = 0; i < sizeof(binaries) / sizeof(binaries[0]); i++) {
@@ -394,6 +378,121 @@ static int ds_setup_ime_runtime(void) {
     ds_log("[Wayland][IME] socket: /run/wayland/ime/trierarch-ime.sock");
     ds_log("[Wayland][IME] clipboard: /run/wayland/ime/trierarch-clipboard.sock");
     ds_log("[Wayland][IME] state: /run/wayland/ime/trierarch-ime-state");
+
+    return 0;
+}
+/*
+ * Detach only the DMA-BUF device reporter runtime mount.
+ *
+ * The reporter process lifecycle belongs to Android host
+ * integration, not container setup.
+ */
+static void ds_unmount_dmabuf_runtime(void) {
+    if (umount2(DS_DMABUF_RUNTIME_TARGET, MNT_DETACH) == 0) {
+        ds_log("[Wayland][DMA-BUF] runtime directory unmounted");
+    } else if (errno != EINVAL && errno != ENOENT) {
+        ds_warn("[Wayland][DMA-BUF] runtime unmount failed: %s",
+                strerror(errno));
+    }
+}
+
+/*
+ * Expose the Android-installed DMA-BUF device reporter.
+ *
+ * This helper only exposes the executable. It does not start
+ * the reporter or publish zwp_linux_dmabuf.
+ *
+ * The native Trierarch host remains responsible for accepting
+ * and validating the device report before publishing v4.
+ */
+static int ds_setup_dmabuf_runtime(void) {
+    struct stat source_st;
+
+    if (stat(DS_DMABUF_RUNTIME_SOURCE, &source_st) < 0 ||
+        !S_ISDIR(source_st.st_mode)) {
+        ds_warn("[Wayland][DMA-BUF] runtime directory unavailable: %s",
+                DS_DMABUF_RUNTIME_SOURCE);
+        return -1;
+    }
+
+    char binary_path[PATH_MAX];
+
+    int length = snprintf(
+        binary_path,
+        sizeof(binary_path),
+        "%s/%s",
+        DS_DMABUF_RUNTIME_SOURCE,
+        DS_DMABUF_REPORT_NAME
+    );
+
+    if (length < 0 || (size_t)length >= sizeof(binary_path)) {
+        ds_warn("[Wayland][DMA-BUF] executable path exceeds PATH_MAX");
+        return -1;
+    }
+
+    struct stat binary_st;
+
+    if (stat(binary_path, &binary_st) < 0 ||
+        !S_ISREG(binary_st.st_mode)) {
+        ds_warn("[Wayland][DMA-BUF] reporter executable unavailable: %s",
+                binary_path);
+        return -1;
+    }
+
+    if (!(binary_st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH))) {
+        ds_warn("[Wayland][DMA-BUF] reporter execute permission missing");
+        return -1;
+    }
+
+    /*
+     * Remove an existing mount before exposing the current runtime.
+     */
+    ds_unmount_dmabuf_runtime();
+
+    if (mkdir_p(DS_DMABUF_RUNTIME_TARGET, 0777) < 0) {
+        ds_warn("[Wayland][DMA-BUF] cannot create mountpoint: %s",
+                strerror(errno));
+        return -1;
+    }
+
+    if (mount(DS_DMABUF_RUNTIME_SOURCE,
+              DS_DMABUF_RUNTIME_TARGET,
+              NULL,
+              MS_BIND,
+              NULL) < 0) {
+        ds_warn("[Wayland][DMA-BUF] runtime bind failed: %s -> %s: %s",
+                DS_DMABUF_RUNTIME_SOURCE,
+                DS_DMABUF_RUNTIME_TARGET,
+                strerror(errno));
+        return -1;
+    }
+
+    char guest_path[PATH_MAX];
+
+    length = snprintf(
+        guest_path,
+        sizeof(guest_path),
+        "%s/%s",
+        DS_DMABUF_RUNTIME_TARGET,
+        DS_DMABUF_REPORT_NAME
+    );
+
+    if (length < 0 || (size_t)length >= sizeof(guest_path)) {
+        ds_unmount_dmabuf_runtime();
+        return -1;
+    }
+
+    struct stat guest_st;
+
+    if (stat(guest_path, &guest_st) < 0 ||
+        !S_ISREG(guest_st.st_mode)) {
+        ds_warn("[Wayland][DMA-BUF] guest reporter verification failed");
+        ds_unmount_dmabuf_runtime();
+        return -1;
+    }
+
+    ds_log("[Wayland][DMA-BUF] reporter exposed: /run/wayland/dmabuf/%s",
+           DS_DMABUF_REPORT_NAME);
 
     return 0;
 }
@@ -535,10 +634,13 @@ static int ds_load_renderer_environment(void) {
 
     size_t length = fread(xml, 1, sizeof(xml) - 1, file);
     int read_error = ferror(file);
+    int extra = fgetc(file);
+
     fclose(file);
 
-    if (read_error) {
-        ds_warn("[Wayland] failed to read renderer preferences");
+    if (read_error || extra != EOF) {
+        ds_warn("[Wayland] renderer preferences unreadable "
+                "or exceed %d bytes", DS_RENDERER_XML_MAX);
         return -1;
     }
 
@@ -728,12 +830,24 @@ int ds_setup_wayland_socket(void) {
    * Failure is non-fatal: existing Wayland defaults remain active.
    */
   ds_load_renderer_environment();
+
   if (ds_setup_virgl_runtime() < 0) {
       ds_warn("[Wayland][VirGL] host socket runtime setup failed");
       return -1;
   }
+
   if (ds_setup_ime_runtime() < 0) {
       ds_warn("[Wayland][IME] runtime unavailable; IME integration skipped");
+  }
+
+  if (ds_setup_dmabuf_runtime() < 0) {
+      /*
+       * DMA-BUF reporter is optional at container setup time.
+       * The native host publishes zwp_linux_dmabuf v4 only after
+       * it receives and validates a usable guest device report.
+       */
+      ds_warn("[Wayland][DMA-BUF] reporter runtime unavailable; "
+              "DMA-BUF device reporting skipped");
   }
 
   ds_log("[Wayland] WAYLAND_DISPLAY=/run/wayland/wayland-trierarch");
