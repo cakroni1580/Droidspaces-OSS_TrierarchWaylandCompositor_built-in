@@ -77,10 +77,10 @@ data class HostCapabilities(
             forceCgroupv1 = s.forceCgroupv1 && has("cgroup2"),
             enableAnland = anland,
             enableTermuxX11 = s.enableTermuxX11 && !anland && has("termux") && has("termux_x11"),
-            enableWayland = s.enableWayland &&
-                waylandCompositorEnabled &&
-                !anland &&
-                !(s.enableTermuxX11 && has("termux") && has("termux_x11")),
+            enableWayland = waylandCompositorEnabled &&
+                 s.enableWayland &&
+                 !anland &&
+                 !(s.enableTermuxX11 && has("termux") && has("termux_x11")),
             enableVirgl = s.enableVirgl && has("termux"),
             enablePulseaudio = s.enablePulseaudio && has("termux"),
             disableIPv6 = s.disableIPv6 || (mode == "nat" && !has("ipv6_nat"))
