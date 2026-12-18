@@ -152,8 +152,15 @@ fun ControlPanelScreen(
                             }
                         }
                         // Wayland display card — shown on arm64 when compositor is running
-                        if (Constants.isArm64 && WaylandBridge.isRunning) {
-                            WaylandDisplayCard(onClick = onNavigateToWaylandDisplay)
+                        val hasWaylandContainer = runningContainers.any {
+                            it.enableWayland && !it.enableTermuxX11 && !it.enableAnland
+                        }
+                        if (
+                           Constants.isArm64 &&
+                           WaylandBridge.isRunning &&
+                           hasWaylandContainer
+                        ) {
+                           WaylandDisplayCard(onClick = onNavigateToWaylandDisplay)
                         }
                     }
                 }
