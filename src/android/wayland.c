@@ -372,131 +372,88 @@ static int ds_setup_ime_runtime(void) {
     ds_log("[Wayland][IME] bridge: /run/wayland/ime/%s",
            DS_IME_BRIDGE_NAME);
 
-    ds_log("[Wayland][IME] DMA-BUF report: /run/wayland/ime/%s",
-           DS_DMABUF_REPORT_NAME);
-
     ds_log("[Wayland][IME] socket: /run/wayland/ime/trierarch-ime.sock");
     ds_log("[Wayland][IME] clipboard: /run/wayland/ime/trierarch-clipboard.sock");
     ds_log("[Wayland][IME] state: /run/wayland/ime/trierarch-ime-state");
 
-    return 0;
-}
-/*
- * Detach only the DMA-BUF device reporter runtime mount.
- *
- * The reporter process lifecycle belongs to Android host
- * integration, not container setup.
- */
-static void ds_unmount_dmabuf_runtime(void) {
-    if (umount2(DS_DMABUF_RUNTIME_TARGET, MNT_DETACH) == 0) {
-        ds_log("[Wayland][DMA-BUF] runtime directory unmounted");
-    } else if (errno != EINVAL && errno != ENOENT) {
-        ds_warn("[Wayland][DMA-BUF] runtime unmount failed: %s",
-                strerror(errno));
-    }
-}
-
-/*
- * Expose the Android-installed DMA-BUF device reporter.
- *
- * This helper only exposes the executable. It does not start
- * the reporter or publish zwp_linux_dmabuf.
- *
- * The native Trierarch host remains responsible for accepting
- * and validating the device report before publishing v4.
- */
-static int ds_setup_dmabuf_runtime(void) {
-    struct stat source_st;
-
-    if (stat(DS_DMABUF_RUNTIME_SOURCE, &source_st) < 0 ||
-        !S_ISDIR(source_st.st_mode)) {
-        ds_warn("[Wayland][DMA-BUF] runtime directory unavailable: %s",
-                DS_DMABUF_RUNTIME_SOURCE);
-        return -1;
-    }
-
-    char binary_path[PATH_MAX];
-
-    int length = snprintf(
-        binary_path,
-        sizeof(binary_path),
-        "%s/%s",
-        DS_DMABUF_RUNTIME_SOURCE,
-        DS_DMABUF_REPORT_NAME
-    );
-
-    if (length < 0 || (size_t)length >= sizeof(binary_path)) {
-        ds_warn("[Wayland][DMA-BUF] executable path exceeds PATH_MAX");
-        return -1;
-    }
-
-    struct stat binary_st;
-
-    if (stat(binary_path, &binary_st) < 0 ||
-        !S_ISREG(binary_st.st_mode)) {
-        ds_warn("[Wayland][DMA-BUF] reporter executable unavailable: %s",
-                binary_path);
-        return -1;
-    }
-
-    if (!(binary_st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH))) {
-        ds_warn("[Wayland][DMA-BUF] reporter execute permission missing");
-        return -1;
-    }
-
     /*
-     * Remove an existing mount before exposing the current runtime.
+     * CONTEXT NOTE:
+     * DMA-BUF reporter shares the IME runtime directory.
+     * The IME directory bind mount already exposes this executable;
+     * do not create a second runtime mount for it.
+     *
+     * Reporter availability is optional. Its process lifecycle and
+     * device-report protocol belong to the host integration.
      */
-    ds_unmount_dmabuf_runtime();
+    char reporter_path[PATH_MAX];
 
-    if (mkdir_p(DS_DMABUF_RUNTIME_TARGET, 0777) < 0) {
-        ds_warn("[Wayland][DMA-BUF] cannot create mountpoint: %s",
-                strerror(errno));
-        return -1;
-    }
-
-    if (mount(DS_DMABUF_RUNTIME_SOURCE,
-              DS_DMABUF_RUNTIME_TARGET,
-              NULL,
-              MS_BIND,
-              NULL) < 0) {
-        ds_warn("[Wayland][DMA-BUF] runtime bind failed: %s -> %s: %s",
-                DS_DMABUF_RUNTIME_SOURCE,
-                DS_DMABUF_RUNTIME_TARGET,
-                strerror(errno));
-        return -1;
-    }
-
-    char guest_path[PATH_MAX];
-
-    length = snprintf(
-        guest_path,
-        sizeof(guest_path),
+    int reporter_length = snprintf(
+        reporter_path,
+        sizeof(reporter_path),
         "%s/%s",
-        DS_DMABUF_RUNTIME_TARGET,
+        DS_IME_RUNTIME_TARGET,
         DS_DMABUF_REPORT_NAME
     );
 
-    if (length < 0 || (size_t)length >= sizeof(guest_path)) {
-        ds_unmount_dmabuf_runtime();
-        return -1;
+    if (reporter_length >= 0 &&
+        (size_t)reporter_length < sizeof(reporter_path)) {
+        struct stat reporter_st;
+
+        if (stat(reporter_path, &reporter_st) == 0 &&
+            S_ISREG(reporter_st.st_mode) &&
+            (reporter_st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH))) {
+            ds_log("[Wayland][DMA-BUF] reporter available: %s",
+                   reporter_path);
+        } else {
+            ds_warn("[Wayland][DMA-BUF] reporter unavailable or not executable: %s",
+                    reporter_path);
+        }
+     } else {
+         ds_warn("[Wayland][DMA-BUF] reporter path exceeds PATH_MAX");
     }
-
-    struct stat guest_st;
-
-    if (stat(guest_path, &guest_st) < 0 ||
-        !S_ISREG(guest_st.st_mode)) {
-        ds_warn("[Wayland][DMA-BUF] guest reporter verification failed");
-        ds_unmount_dmabuf_runtime();
-        return -1;
-    }
-
-    ds_log("[Wayland][DMA-BUF] reporter exposed: /run/wayland/dmabuf/%s",
-           DS_DMABUF_REPORT_NAME);
 
     return 0;
 }
 
+/*
+ * CONTEXT NOTE:
+ * dmabuf-feedback.sock is an IPC socket created by the Android-side
+ * runtime. It is not the DMA-BUF device reporter executable.
+ *
+ * Expose it only when the host has already created a valid Unix socket.
+ * Do not create a regular file as a substitute for the socket.
+ */
+static int ds_setup_dmabuf_feedback_socket(void) {
+    struct stat socket_st;
+
+    if (stat(DS_DMABUF_FEEDBACK_SOCKET_SOURCE, &socket_st) < 0) {
+        ds_warn("[Wayland][DMA-BUF] feedback socket unavailable: %s: %s",
+                DS_DMABUF_FEEDBACK_SOCKET_SOURCE,
+                strerror(errno));
+        return -1;
+    }
+
+    if (!S_ISSOCK(socket_st.st_mode)) {
+        ds_warn("[Wayland][DMA-BUF] feedback endpoint is not a Unix socket: %s",
+                DS_DMABUF_FEEDBACK_SOCKET_SOURCE);
+        return -1;
+    }
+
+    if (ds_bind_mount_socket(
+            DS_DMABUF_FEEDBACK_SOCKET_SOURCE,
+            DS_DMABUF_FEEDBACK_SOCKET_TARGET,
+            0,
+            "DMA-BUF feedback") < 0) {
+        ds_warn("[Wayland][DMA-BUF] feedback socket bind failed");
+        return -1;
+    }
+
+    ds_log("[Wayland][DMA-BUF] feedback socket exposed: %s -> /%s",
+           DS_DMABUF_FEEDBACK_SOCKET_SOURCE,
+           DS_DMABUF_FEEDBACK_SOCKET_TARGET);
+
+    return 0;
+}
 /*
  * Decode XML entities produced by Android SharedPreferences.
  * In particular, &#10; becomes a real newline.
@@ -839,15 +796,9 @@ int ds_setup_wayland_socket(void) {
   if (ds_setup_ime_runtime() < 0) {
       ds_warn("[Wayland][IME] runtime unavailable; IME integration skipped");
   }
-
-  if (ds_setup_dmabuf_runtime() < 0) {
-      /*
-       * DMA-BUF reporter is optional at container setup time.
-       * The native host publishes zwp_linux_dmabuf v4 only after
-       * it receives and validates a usable guest device report.
-       */
-      ds_warn("[Wayland][DMA-BUF] reporter runtime unavailable; "
-              "DMA-BUF device reporting skipped");
+    
+  if (ds_setup_dmabuf_feedback_socket() < 0) {
+      ds_warn("[Wayland][DMA-BUF] feedback socket not exposed");
   }
 
   ds_log("[Wayland] WAYLAND_DISPLAY=/run/wayland/wayland-trierarch");
