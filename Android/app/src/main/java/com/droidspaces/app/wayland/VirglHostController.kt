@@ -3,6 +3,7 @@ package com.droidspaces.app.wayland
 
 import android.content.Context
 import android.util.Log
+import android.system.Os
 import java.io.File
 import java.io.FileOutputStream
 
@@ -326,7 +327,7 @@ object VirglHostController {
                     return@forEach
                 }
 
-                android.system.Os.unlink(socket.absolutePath)
+                android.system.Os.remove(socket.absolutePath)
 
                 Log.i(TAG, "Removed stale socket: ${socket.absolutePath}")
             } catch (e: android.system.ErrnoException) {
@@ -460,7 +461,7 @@ object VirglHostController {
                 return
             }
 
-            android.system.Os.unlink(socket.absolutePath)
+            android.system.Os.remove(socket.absolutePath)
 
             Log.i(TAG, "Removed stale vtest socket: ${socket.absolutePath}")
         } catch (e: android.system.ErrnoException) {
