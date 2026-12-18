@@ -32,6 +32,10 @@ object VirglHostController {
         "bin/virgl_test_server_android"
 
     private const val SOCKET_NAME = "tvgd.sock"
+    // CONTEXT NOTE:
+    // Main vtest listener lives in wayland/runtime.
+    // present.sock and release.sock remain in virgl-run.
+    private const val VTEST_RUNTIME_RELATIVE = "wayland/runtime"
 
     private const val START_TIMEOUT_MS = 5000L
 
@@ -94,6 +98,19 @@ object VirglHostController {
             "Unable to create the VirGL runtime directory"
         }
 
+        // CONTEXT NOTE:
+        // The primary vtest socket has its own runtime directory.
+        // Do not merge it with virgl-run because present.sock and
+        // release.sock are maintained in virgl-run.
+        val vtestRuntime = File(appContext.filesDir, VTEST_RUNTIME_RELATIVE)
+            .apply { mkdirs() }
+
+        check(vtestRuntime.isDirectory) {
+            "Unable to create the VirGL vtest runtime directory"
+        }
+
+        android.system.Os.chmod(vtestRuntime.absolutePath, 0x1FF) // 0777
+
         return HostRuntime(
             payload = payload,
             runtime = runtime
@@ -148,7 +165,15 @@ object VirglHostController {
         // File log dan file non-socket tetap dipertahankan.
         removeStaleSockets(host.runtime)
 
-        val socket = File(host.runtime, SOCKET_NAME)
+        val vtestRuntime = File(
+           context.applicationContext.filesDir,
+           VTEST_RUNTIME_RELATIVE
+        )
+
+        val socket = File(vtestRuntime, SOCKET_NAME)
+
+         // Remove only a stale Unix socket, never a regular file.
+        removeStaleSocket(socket)
         val logFile = File(host.runtime, "virgl-host.log")
 
         val libraryPaths = listOf(
@@ -200,13 +225,48 @@ object VirglHostController {
         serverProcess = process
         activeRuntime = host
 
-        // Wait until the host creates its primary Unix socket.
         val deadline = System.currentTimeMillis() + START_TIMEOUT_MS
 
         while (System.currentTimeMillis() < deadline) {
-            if (socket.exists()) {
-                Log.i(TAG, "VirGL socket created: ${socket.absolutePath}")
-                return host
+
+            // CONTEXT NOTE:
+            // Wait for an actual Unix socket, not merely a filesystem entry.
+            if (isUnixSocket(socket)) {
+                try {
+                     // Allow root and regular guest users to connect.
+                     android.system.Os.chmod(socket.absolutePath, 0x1B6) // 0666
+
+                     val stat = android.system.Os.lstat(socket.absolutePath)
+
+                      check(
+                            (stat.st_mode and android.system.OsConstants.S_IFMT) ==
+                                 android.system.OsConstants.S_IFSOCK
+                            ) {
+                                 "VirGL vtest endpoint changed during startup"
+                     }
+
+                     check((stat.st_mode and 0x1FF) == 0x1B6) {
+                          "VirGL vtest socket permission is not 0666"
+                     }
+
+                     Log.i(
+                         TAG,
+                            "VirGL vtest listener ready: " +
+                            "path=${socket.absolutePath}, " +
+                            "mode=${stat.st_mode and 0x1FF}, " +
+                            "uid=${stat.st_uid}, gid=${stat.st_gid}"
+                     )
+
+                     return host
+
+                 } catch (e: Exception) {
+                     Log.e(TAG, "Unable to prepare VirGL vtest socket", e)
+                     stopInternal()
+                     throw IllegalStateException(
+                         "Unable to prepare VirGL vtest socket: ${e.message}",
+                         e
+                     )
+                 }
             }
 
             if (!isProcessAlive(process)) {
@@ -220,13 +280,13 @@ object VirglHostController {
                     "VirGL host exited: code=$exitCode, log=${logFile.absolutePath}"
                 )
 
-                throw IllegalStateException(
-                    "VirGL host exited before socket creation. " +
-                        "Exit code=$exitCode. Log: ${logFile.absolutePath}"
-                )
-            }
+                 throw IllegalStateException(
+                     "VirGL host exited before socket creation. " +
+                         "Exit code=$exitCode. Log: ${logFile.absolutePath}"
+                 )
+             }
 
-            Thread.sleep(100)
+             Thread.sleep(100)
         }
 
         stopInternal()
@@ -384,6 +444,49 @@ object VirglHostController {
             FileOutputStream(destination).use { output ->
                 input.copyTo(output)
             }
+        }
+    }
+
+    private fun removeStaleSocket(socket: File) {
+        try {
+            val stat = android.system.Os.lstat(socket.absolutePath)
+            val type = stat.st_mode and android.system.OsConstants.S_IFMT
+ 
+            if (type != android.system.OsConstants.S_IFSOCK) {
+                Log.w(
+                    TAG,
+                    "Preserving non-socket vtest entry: ${socket.absolutePath}"
+                )
+                return
+            }
+
+            android.system.Os.unlink(socket.absolutePath)
+
+            Log.i(TAG, "Removed stale vtest socket: ${socket.absolutePath}")
+        } catch (e: android.system.ErrnoException) {
+            if (e.errno != android.system.OsConstants.ENOENT) {
+                Log.e(
+                    TAG,
+                    "Unable to remove stale vtest socket: ${socket.absolutePath}",
+                    e
+                )
+             }
+        }
+    }
+
+    /**
+     * CONTEXT NOTE:
+     * File.exists() alone does not establish that the server
+     * created a Unix domain socket.
+     */
+    private fun isUnixSocket(socket: File): Boolean {
+        return try {
+            val stat = android.system.Os.lstat(socket.absolutePath)
+
+            (stat.st_mode and android.system.OsConstants.S_IFMT) ==
+                android.system.OsConstants.S_IFSOCK
+        } catch (_: android.system.ErrnoException) {
+            false
         }
     }
 }
