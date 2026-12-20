@@ -1,18 +1,4 @@
-/* BEFORE → AFTER
- *
- * BEFORE:
- * Only runtime bind mount and environment setup.
- *
- * AFTER:
- * Check binary -> stop -> start -> bind runtime -> environment.
- *
- * CONTEXT NOTE:
- * Zygone is a single global compositor.
- * Container name is fixed to "test".
- * Called before pivot_root(), while Android paths are accessible.
- *
- * Trierarch wayland.c remains unchanged.
- */
+
 #define _GNU_SOURCE
 #include "droidspaces.h"
 
@@ -39,11 +25,7 @@
 #define DS_ZYGONE_DISPLAY \
     "/run/zygone/wayland-0"
 
-/*
- * CONTEXT NOTE:
- * Execute the actual binary without a shell.
- * Wait for the CLI command to return before continuing.
- */
+
 static int ds_zygone_command(int start,
                              const char *container_name)
 {
@@ -56,11 +38,7 @@ static int ds_zygone_command(int start,
     }
 
     if (pid == 0) {
-        /*
-         * CONTEXT NOTE:
-         * Resolve Zygone through Android PATH.
-         * Pass the actual container name to the compositor.
-         */
+        
         if (start) {
             execlp(DS_ZYGONE_BINARY,
                    DS_ZYGONE_BINARY,
@@ -108,15 +86,6 @@ static int ds_zygone_command(int start,
     return code == 0 ? 0 : -1;
 }
 
-/*
- * Stop global instance, then execute:
- * zygone start -n <container_name>
- *
- * CONTEXT NOTE:
- * Called by the asynchronous host monitor worker.
- * Never call during pre-pivot container setup.
- * Trierarch wayland.c remains unchanged.
- */
 static int ds_zygone_start_host(const char *container_name)
 {
     if (!container_name || !container_name[0]) {
@@ -133,10 +102,7 @@ static int ds_zygone_start_host(const char *container_name)
     ds_log("[Zygone] starting global instance: container=%s",
            container_name);
 
-    /* CONTEXT NOTE:
-     * This may remain blocked while Zygone is active.
-     * Only the dedicated worker may execute this command.
-     */
+    
     if (ds_zygone_command(1, container_name) < 0) {
         ds_warn("[Zygone] start failed: container=%s",
                 container_name);
@@ -148,19 +114,7 @@ static int ds_zygone_start_host(const char *container_name)
 
     return 0;
 }
- /* Lifecycle is exposed separately for the host monitor.
- *
- * CONTEXT NOTE:
- * Call only after the target container has completed
- * init execution and is ready for Zygone attachment.
- *
- * Zygone is a global compositor. Starting another
- * instance will stop the previous global instance.
- *
- * This function must not be called synchronously
- * from the monitor event loop because the Zygone
- * CLI may remain running while serving the display.
- */
+
 int ds_zygone_start(const char *container_name)
 {
     if (!container_name || !container_name[0]) {
@@ -174,11 +128,7 @@ int ds_zygone_start(const char *container_name)
     return ds_zygone_start_host(container_name);
 }
 
-/*
- * CONTEXT NOTE:
- * Zygone stop affects the global compositor.
- * Invoke only when the owning container is stopping.
- */
+
 int ds_zygone_stop(const char *container_name)
 {
     ds_log("[Zygone] lifecycle stop: container=%s",
@@ -224,10 +174,7 @@ int ds_zygone_setup_socket(const char *container_name)
     ds_log("[Zygone] preparing runtime: container=%s",
            container_name);
 
-    /*
-     * Bind the directory instead of the socket inode.
-     * The socket may be created after container boot.
-     */
+    
     if (mkdir_p(DS_ZYGONE_RUNTIME_DST, 0777) < 0) {
         ds_warn("[Zygone] mkdir failed: %s: %s",
                 DS_ZYGONE_RUNTIME_DST,
@@ -249,10 +196,7 @@ int ds_zygone_setup_socket(const char *container_name)
            DS_ZYGONE_RUNTIME_SRC,
            DS_ZYGONE_RUNTIME_DST);
 
-    /*
-     * Socket creation is asynchronous.
-     * The socket need not exist during pre-pivot setup.
-     */
+    
     setenv("QT_QPA_PLATFORM", "wayland", 1);
     setenv("XDG_SESSION_TYPE", "wayland", 1);
     setenv("WAYLAND_DISPLAY", DS_ZYGONE_DISPLAY, 1);
