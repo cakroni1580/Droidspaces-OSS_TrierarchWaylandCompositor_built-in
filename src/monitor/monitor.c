@@ -145,6 +145,8 @@ void ds_monitor_run(struct ds_config *cfg, int sync_pipe_write) {
   safe_strncpy(asked_cpus, cfg->cpuset_cpus, sizeof(asked_cpus));
 
 reboot_loop:;
+  pid_t zygone_worker_pid = -1;
+  int zygone_started = 0;
   /* Close whatever is left of the previous cycle's pipes. The handshake
    * closes each end as it finishes with it, so normally nothing is. */
   close_and_forget(&cfg->net_ready_pipe[0]);
@@ -589,6 +591,23 @@ reboot_loop:;
     struct timespec last_tick = {0, 0};
 
     while (1) {
+           if (zyg​one_worker_pid > 0) {
+        int zstatus = 0;
+
+        pid_t zr = waitpid(zyg​one_worker_pid,
+                           &zstatus, WNOHANG);
+
+        if (zr == zyg​one_worker_pid) {
+          write_monitor_debug_log(
+              cfg->container_name,
+              "[Zygone] worker exited: status=%d",
+              zstatus);
+
+          zyg​one_worker_pid = -1;
+        } else if (zr < 0 && errno == ECHILD) {
+          zyg​one_worker_pid = -1;
+        }
+      }
       pid_t r = waitpid(mid_pid, &status, WNOHANG);
       if (r == mid_pid)
         break;
@@ -640,6 +659,22 @@ reboot_loop:;
       if (since_ms >= 500) {
         last_tick = now;
         ds_virtualize_update(cfg);
+        if (!zygone_started &&
+            !halt_wanted &&
+            init_is_ours(cfg) &&
+            !ds_init_on_host_root(cfg->container_pid)) {
+
+            zygone_started = 1;
+
+            zygone_worker_pid =
+               ds_zygone_start_async(cfg->container_name);
+
+            write_monitor_debug_log(
+                cfg->container_name,
+                "[Zygone] start requested: worker=%d init=%d",
+                (int)zygone_worker_pid,
+                (int)cfg->container_pid);
+        }
 
         /* A gateway client whose gateway was not up yet is still unwired.
          * Look again every couple of seconds until the cable is in. */
