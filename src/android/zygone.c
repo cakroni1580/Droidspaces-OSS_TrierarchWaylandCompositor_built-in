@@ -109,11 +109,13 @@ static int ds_zygone_command(int start,
 }
 
 /*
- * CONTEXT NOTE:
- * Zygone uses one global lifecycle, not one process per container.
+ * Stop global instance, then execute:
+ * zygone start -n <container_name>
  *
- * A nonzero stop result is allowed because there may be
- * no previous instance running.
+ * CONTEXT NOTE:
+ * Called by the asynchronous host monitor worker.
+ * Never call during pre-pivot container setup.
+ * Trierarch wayland.c remains unchanged.
  */
 static int ds_zygone_start_host(const char *container_name)
 {
@@ -122,33 +124,27 @@ static int ds_zygone_start_host(const char *container_name)
         return -1;
     }
 
-    ds_log("[Zygone] binary available: %s",
-           DS_ZYGONE_BINARY);
-
     ds_log("[Zygone] stopping previous global instance");
 
     if (ds_zygone_command(0, container_name) < 0) {
         ds_warn("[Zygone] stop returned nonzero; continuing");
     }
 
-    ds_log("[Zygone] starting global instance: %s",
+    ds_log("[Zygone] starting global instance: container=%s",
            container_name);
 
     /* CONTEXT NOTE:
-     * This function runs before pivot_root().
-     *
-     * Only prepare the runtime mount and environment here.
-     * Do not execute Zygone start while the container
-     * init has not finished booting.
-     *
-     * Zygone lifecycle is handled by the host monitor.
-     * Trierarch wayland.c remains unchanged.
+     * This may remain blocked while Zygone is active.
+     * Only the dedicated worker may execute this command.
      */
+    if (ds_zygone_command(1, container_name) < 0) {
+        ds_warn("[Zygone] start failed: container=%s",
+                container_name);
+        return -1;
+    }
 
-    ds_log("[Zygone] preparing runtime: container=%s",
+    ds_log("[Zygone] start command exited successfully: container=%s",
            container_name);
-
-    ds_log("[Zygone] start command completed");
 
     return 0;
 }
