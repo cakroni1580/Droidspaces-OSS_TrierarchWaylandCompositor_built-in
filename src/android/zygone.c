@@ -1,13 +1,30 @@
-#include "droidspaces.h"
-#include "internal.h"
+/* BEFORE → AFTER
+ *
+ * BEFORE:
+ * Only runtime bind mount and environment setup.
+ *
+ * AFTER:
+ * Check binary -> stop -> start -> bind runtime -> environment.
+ *
+ * CONTEXT NOTE:
+ * Zygone is a single global compositor.
+ * Container name is fixed to "test".
+ * Called before pivot_root(), while Android paths are accessible.
+ *
+ * Trierarch wayland.c remains unchanged.
+ */
 
+#include <sys/types.h>
 #include <sys/wait.h>
 #include <sys/stat.h>
 #include <sys/mount.h>
 #include <unistd.h>
 #include <stdlib.h>
-#include <errno.h>
 #include <string.h>
+#include <errno.h>
+
+#define DS_ZYGONE_BINARY_DIR  "/data/local/tmp"
+#define DS_ZYGONE_BINARY      DS_ZYGONE_BINARY_DIR "/zygone"
 
 #define DS_ZYGONE_RUNTIME_SRC "/data/local/zygone"
 #define DS_ZYGONE_RUNTIME_DST "run/zygone"
@@ -18,25 +35,11 @@
 #define DS_ZYGONE_DISPLAY \
     "/run/zygone/wayland-0"
 
-/* BEFORE → AFTER
- *
- * BEFORE:
- * Only socket mounting and environment setup.
- *
- * AFTER:
- * Validate binary, stop previous instance, then start Zygone.
- *
+/*
  * CONTEXT NOTE:
- * Zygone is a single global host compositor.
- * The container name is intentionally fixed to "test".
- *
- * Execute before pivot_root(), while Android host paths
- * and Android executable loader are still accessible.
+ * Execute the actual binary without a shell.
+ * Wait for the CLI command to return before continuing.
  */
-
-#define DS_ZYGONE_BINARY_DIR "/data/local/tmp"
-#define DS_ZYGONE_BINARY     DS_ZYGONE_BINARY_DIR "/zygone"
-
 static int ds_zygone_command(int start)
 {
     pid_t pid = fork();
@@ -48,13 +51,6 @@ static int ds_zygone_command(int start)
     }
 
     if (pid == 0) {
-        /*
-         * CONTEXT NOTE:
-         * Match execution from /data/local/tmp:
-         *
-         * ./zygone stop
-         * ./zygone start -n "test"
-         */
         if (chdir(DS_ZYGONE_BINARY_DIR) < 0)
             _exit(126);
 
@@ -90,7 +86,7 @@ static int ds_zygone_command(int start)
 
     if (!WIFEXITED(status)) {
         ds_warn("[Zygone] command terminated abnormally: %s",
-                start ? "start" : "stop");
+                start ? "start -n test" : "stop");
         return -1;
     }
 
@@ -103,35 +99,39 @@ static int ds_zygone_command(int start)
     return code == 0 ? 0 : -1;
 }
 
+/*
+ * CONTEXT NOTE:
+ * Zygone uses one global lifecycle, not one process per container.
+ *
+ * A nonzero stop result is allowed because there may be
+ * no previous instance running.
+ */
 static int ds_zygone_start_host(void)
 {
     struct stat st;
 
-    /* CONTEXT NOTE:
-     * Never execute lifecycle commands when binary is missing.
-     */
     if (stat(DS_ZYGONE_BINARY, &st) < 0) {
         ds_warn("[Zygone] binary unavailable: %s: %s",
                 DS_ZYGONE_BINARY, strerror(errno));
         return -1;
     }
 
-    if (!S_ISREG(st.st_mode) ||
-        access(DS_ZYGONE_BINARY, X_OK) < 0) {
-        ds_warn("[Zygone] binary is not executable: %s",
+    if (!S_ISREG(st.st_mode)) {
+        ds_warn("[Zygone] binary is not a regular file: %s",
                 DS_ZYGONE_BINARY);
+        return -1;
+    }
+
+    if (access(DS_ZYGONE_BINARY, X_OK) < 0) {
+        ds_warn("[Zygone] binary not executable: %s: %s",
+                DS_ZYGONE_BINARY, strerror(errno));
         return -1;
     }
 
     ds_log("[Zygone] binary available: %s",
            DS_ZYGONE_BINARY);
 
-    /*
-     * CONTEXT NOTE:
-     * Stop may return nonzero when no previous instance exists.
-     * Continue to start in that case.
-     */
-    ds_log("[Zygone] stopping previous instance");
+    ds_log("[Zygone] stopping previous global instance");
 
     if (ds_zygone_command(0) < 0) {
         ds_warn("[Zygone] stop returned nonzero; continuing");
@@ -153,8 +153,13 @@ int ds_zygone_setup_socket(void)
 {
     struct stat st;
 
+    /*
+     * CONTEXT NOTE:
+     * Start Zygone before checking the runtime directory.
+     * The binary may create the directory during startup.
+     */
     if (ds_zygone_start_host() < 0) {
-        ds_warn("[Zygone] host lifecycle setup failed");
+        ds_warn("[Zygone] lifecycle setup failed");
         return -1;
     }
 
@@ -167,13 +172,9 @@ int ds_zygone_setup_socket(void)
 
     /*
      * CONTEXT NOTE:
-     * Zygone owns its socket lifecycle.
-     * Do not create a regular file as a socket substitute.
-     *
-     * The runtime directory can be mounted before the
-     * compositor creates its socket.
+     * Bind the directory, not the individual socket inode.
+     * This allows a recreated socket to remain visible.
      */
-
     if (mkdir_p(DS_ZYGONE_RUNTIME_DST, 0777) < 0) {
         ds_warn("[Zygone] mkdir failed: %s: %s",
                 DS_ZYGONE_RUNTIME_DST,
@@ -197,11 +198,9 @@ int ds_zygone_setup_socket(void)
 
     /*
      * CONTEXT NOTE:
-     * Do not require wayland-0 to exist here.
-     * The host controller may start Zygone after
-     * the container has completed its boot sequence.
+     * Socket creation may be asynchronous after start.
+     * Do not require the socket inode at this stage.
      */
-
     setenv("QT_QPA_PLATFORM", "wayland", 1);
     setenv("XDG_SESSION_TYPE", "wayland", 1);
     setenv("WAYLAND_DISPLAY", DS_ZYGONE_DISPLAY, 1);
