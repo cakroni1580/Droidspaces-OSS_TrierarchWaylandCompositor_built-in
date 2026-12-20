@@ -39,6 +39,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.sp
 import com.droidspaces.app.util.Constants
 import com.droidspaces.app.wayland.WaylandBridge
+import android.util.Log
+import android.widget.Toast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Control Panel screen - shows system stats and running containers.
@@ -62,6 +67,26 @@ fun ControlPanelScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val systemStatsViewModel: SystemStatsViewModel = viewModel()
+    val compositorPrefs = remember {
+        context.getSharedPreferences(
+            "wayland_compositor",
+            android.content.Context.MODE_PRIVATE
+        )
+    }
+
+    var selectedCompositor by remember {
+        mutableStateOf(
+             compositorPrefs.getString("selected_compositor", "trierarch")
+                 ?: "trierarch"
+        )
+    }
+
+    val selectCompositor: (String) -> Unit = { compositor ->
+        selectedCompositor = compositor
+        compositorPrefs.edit()
+            .putString("selected_compositor", compositor)
+            .apply()
+    }
 
     // Get running containers - derived from ViewModel state
     val runningContainers = containerViewModel.containerList.filter { it.isRunning }
@@ -155,12 +180,13 @@ fun ControlPanelScreen(
                         val hasWaylandContainer = runningContainers.any {
                             it.enableWayland && !it.enableTermuxX11 && !it.enableAnland
                         }
-                        if (
-                           Constants.isArm64 &&
-                           WaylandBridge.isRunning &&
-                           hasWaylandContainer
-                        ) {
-                           WaylandDisplayCard(onClick = onNavigateToWaylandDisplay)
+                        if (Constants.isArm64 && hasWaylandContainer) {
+                            WaylandDisplayCard(
+                                 selectedCompositor = selectedCompositor,
+                                 trierarchRunning = WaylandBridge.isRunning,
+                                 onSelectCompositor = selectCompositor,
+                                 onOpenTrierarch = onNavigateToWaylandDisplay
+                           )
                         }
                     }
                 }
@@ -176,66 +202,210 @@ fun ControlPanelScreen(
 }
 
 @Composable
-private fun WaylandDisplayCard(onClick: () -> Unit) {
-    val cardShape = RoundedCornerShape(20.dp)
+private fun WaylandDisplayCard(
+    selectedCompositor: String,
+    trierarchRunning: Boolean,
+    onSelectCompositor: (String) -> Unit,
+    onOpenTrierarch: () -> Unit,
+) {
     Surface(
-        onClick   = onClick,
-        shape     = cardShape,
-        color     = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-        border    = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-        modifier  = Modifier.fillMaxWidth(),
-        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = Modifier.fillMaxWidth(),
+        tonalElevation = 1.dp
     ) {
-        Row(
-            modifier            = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment   = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Pulsing dot + icon
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Icon(
-                    imageVector        = Icons.Default.DesktopWindows,
+                    imageVector = Icons.Default.DesktopWindows,
                     contentDescription = null,
-                    tint               = MaterialTheme.colorScheme.primary,
-                    modifier           = Modifier.padding(10.dp).size(22.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(26.dp)
                 )
-            }
 
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    "Wayland Display",
-                    style      = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color      = MaterialTheme.colorScheme.onSurface,
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    // Live indicator dot
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(6.dp),
-                    ) {}
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "Compositor active — tap to open",
+                        "Wayland Display",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        "Select the compositor used by the display",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            Icon(
-                imageVector        = Icons.Default.ChevronRight,
-                contentDescription = null,
-                tint               = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
-                modifier           = Modifier.size(20.dp),
+            Text(
+                "Compositor",
+                style = MaterialTheme.typography.labelLarge
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = selectedCompositor == "trierarch",
+                    onClick = { onSelectCompositor("trierarch") },
+                    label = { Text("Trierarch") },
+                    modifier = Modifier.weight(1f)
+                )
+
+                FilterChip(
+                    selected = selectedCompositor == "zygone",
+                    onClick = { onSelectCompositor("zygone") },
+                    label = { Text("Zygone") },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            when (selectedCompositor) {
+                "trierarch" -> {
+                    TrierarchDisplayAction(
+                        running = trierarchRunning,
+                        onOpenDisplay = onOpenTrierarch
+                    )
+                }
+
+                "zygone" -> {
+                    ZygoneDisplayAction()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ZygoneDisplayAction() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    Button(
+        onClick = {
+            scope.launch {
+                // Check binary as root.
+                val available = withContext(Dispatchers.IO) {
+                    try {
+                        val process = ProcessBuilder(
+                            "su",
+                            "-c",
+                            "[ -f /data/local/tmp/zygone ] && [ -x /data/local/tmp/zygone ]"
+                        ).redirectErrorStream(true).start()
+
+                        process.inputStream.bufferedReader().use { it.readText() }
+                        process.waitFor() == 0
+                    } catch (e: Exception) {
+                        Log.e("ControlPanelWayland", "Zygone binary check failed", e)
+                        false
+                    }
+                }
+
+                if (!available) {
+                    Toast.makeText(
+                        context,
+                        "Zygone binary unavailable. Install it first. See https://github.com/ravindu644/zygone/releases",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
+
+                // Launch outside the UI thread.
+                withContext(Dispatchers.IO) {
+                    try {
+                        val process = ProcessBuilder(
+                            "su",
+                            "-c",
+                            "cd /data/local/tmp && exec ./zygone show"
+                        ).redirectErrorStream(true).start()
+
+                        process.inputStream.bufferedReader().useLines { lines ->
+                            lines.forEach { line ->
+                                Log.i("ControlPanelWayland", "zygone: $line")
+                            }
+                        }
+
+                        val exitCode = process.waitFor()
+                        Log.i("ControlPanelWayland", "Zygone exited: $exitCode")
+
+                        if (exitCode != 0) {
+                            context.mainExecutor.execute {
+                                Toast.makeText(
+                                    context,
+                                    "Failed to open Zygone display (exit $exitCode)",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    } catch (e: Exception) {
+                        Log.e("ControlPanelWayland", "Zygone launch failed", e)
+
+                        context.mainExecutor.execute {
+                            Toast.makeText(
+                                context,
+                                "Failed to launch Zygone: ${e.message}",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
+            }
+        },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Icon(Icons.Default.OpenInNew, contentDescription = null)
+        Spacer(Modifier.width(8.dp))
+        Text("Tap to Open Display")
+    }
+}
+
+@Composable
+private fun TrierarchDisplayAction(
+    running: Boolean,
+    onOpenDisplay: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = if (running) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.error
+                },
+                modifier = Modifier.size(7.dp)
+            ) {}
+
+            Text(
+                if (running) "Trierarch compositor active"
+                else "Trierarch compositor is not running",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Button(
+            onClick = onOpenDisplay,
+            enabled = running,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.OpenInNew, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Tap to Open Display")
         }
     }
 }
