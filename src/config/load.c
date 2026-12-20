@@ -156,8 +156,22 @@ int ds_config_load_file(FILE *f, struct ds_config *cfg) {
       cfg->pulseaudio = parse_bool(val);
     } else if (strcmp(key, "enable_anland") == 0) {
       cfg->anland = parse_bool(val);
-    }  else if (strcmp(key, "enable_wayland") == 0) {
+    } else if (strcmp(key, "enable_wayland") == 0) {
       cfg->wayland = parse_bool(val);
+      } else if (strcmp(key, "compositor") == 0) {
+      /* Accept only supported compositor identifiers.
+       * Invalid or empty values fall back to Trierarch. */
+      if (strcasecmp(val, "trierarch") == 0) {
+        safe_strncpy(cfg->compositor, "trierarch",
+                     sizeof(cfg->compositor));
+      } else if (strcasecmp(val, "zygone") == 0) {
+        safe_strncpy(cfg->compositor, "zygone",
+                     sizeof(cfg->compositor));
+      } else {
+        safe_strncpy(cfg->compositor, "trierarch",
+                     sizeof(cfg->compositor));
+        ds_warn("config: invalid compositor '%s', using trierarch", val);
+      }
     } else if (strcmp(key, "selinux_permissive") == 0) {
       cfg->selinux_permissive = parse_bool(val);
     } else if (strcmp(key, "allow_sandboxing") == 0 ||
