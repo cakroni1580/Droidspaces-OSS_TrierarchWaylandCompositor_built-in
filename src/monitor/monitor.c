@@ -591,23 +591,25 @@ reboot_loop:;
     struct timespec last_tick = {0, 0};
 
     while (1) {
-           if (zyg​one_worker_pid > 0) {
+      if (zygone_worker_pid > 0) {
         int zstatus = 0;
 
-        pid_t zr = waitpid(zyg​one_worker_pid,
+        pid_t zr = waitpid(zygone_worker_pid,
                            &zstatus, WNOHANG);
 
-        if (zr == zyg​one_worker_pid) {
+        if (zr == zygone_worker_pid) {
           write_monitor_debug_log(
               cfg->container_name,
-              "[Zygone] worker exited: status=%d",
+              "[Zygone] worker exited: pid=%d status=%d",
+              (int)zygone_worker_pid,
               zstatus);
 
-          zyg​one_worker_pid = -1;
+          zygone_worker_pid = -1;
         } else if (zr < 0 && errno == ECHILD) {
-          zyg​one_worker_pid = -1;
+          zygone_worker_pid = -1;
         }
       }
+
       pid_t r = waitpid(mid_pid, &status, WNOHANG);
       if (r == mid_pid)
         break;
