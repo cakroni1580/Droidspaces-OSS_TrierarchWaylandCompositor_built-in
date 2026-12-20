@@ -320,27 +320,27 @@ object FloatingSettingWayland {
 
     if (compositor == CompositorSettingWayland.ZYGONE) {
 
-        // CONTEXT NOTE:
-        // Jangan menyimpan Zygone apabila binary belum tersedia
-        // atau belum memiliki permission executable.
         if (!ZygoneBinary.isAvailable()) {
 
+            // CONTEXT NOTE:
+            // Jangan menyimpan pilihan Zygone jika binary belum tersedia.
+            // Pertahankan compositor sebelumnya.
             Log.w(
                 TAG,
-                "Zygone unavailable: ${ZygoneBinary.PATH}"
+              v "Zygone binary unavailable: ${ZygoneBinary.PATH}"
             )
 
             Toast.makeText(
                 context,
-                "Zygone unavailable.\n" +
-                    "Check binary and executable permission:\n" +
-                    ZygoneBinary.PATH,
+                "Zygone binary unavailable.\n" +
+                    "Please install Zygone first.\n\n" +
+                    "For more information, check the releases:\n" +
+                    "https://github.com/ravindu644/zygone/releases",
                 Toast.LENGTH_LONG
             ).show()
 
-            // Pertahankan compositor sebelumnya.
             return
-        }
+         }
 
         // Binary tersedia dan executable.
         CompositorSettingWayland.save(
