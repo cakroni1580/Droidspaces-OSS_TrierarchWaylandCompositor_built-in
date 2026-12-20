@@ -91,10 +91,12 @@ static int ds_zygone_command(int start,
     }
 
     if (!WIFEXITED(status)) {
-        ds_warn("[Zygone] command terminated abnormally: %s",
-                start ? "start -n test" : "stop");
-        return -1;
-    }
+    ds_warn("[Zygone] command terminated abnormally: "
+            "command=%s container=%s",
+            start ? "start" : "stop",
+            container_name ? container_name : "-");
+    return -1;
+}
 
     int code = WEXITSTATUS(status);
 
@@ -145,7 +147,6 @@ static int ds_zygone_start_host(const char *container_name)
 
 int ds_zygone_setup_socket(const char *container_name)
 {
-    struct stat st;
 
     /*
      * CONTEXT NOTE:
