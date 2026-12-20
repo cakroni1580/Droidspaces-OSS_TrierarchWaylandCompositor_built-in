@@ -217,6 +217,25 @@ object FloatingSettingWayland {
                           onDismiss = {
                              dialog.dismiss()
                           },
+                        onOpenZygone = {
+                           // CONTEXT NOTE:
+                           // Validasi binary sebelum menjalankan Zygone.
+                           if (!ZygoneBinary.isAvailable()) {
+
+                               Toast.makeText(
+                                activity,
+                                   "Zygone binary unavailable.\n" +
+                                       "Please install Zygone first.\n\n" +
+                                       "For more information, check the releases:\n" +
+                                       "https://github.com/ravindu644/zygone/releases",
+                                   Toast.LENGTH_LONG
+                                ).show()
+
+                           } else {
+                                dialog.dismiss()
+                                   ZygoneBinary.openDisplay(activity)
+                                }
+                          },
 
                           onApply = { compositor, renderer, mode, scale ->
                               applySettings(
@@ -503,6 +522,10 @@ private fun WaylandSettingsContent(
     currentMode: String,
     currentScale: Int,
     onDismiss: () -> Unit,
+
+    // CONTEXT NOTE: Membuka display eksternal Zygone.
+    onOpenZygone: () -> Unit,
+
     onApply: (String, String, String, Int) -> Unit
 ) {
     // CONTEXT NOTE:
