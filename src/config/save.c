@@ -36,6 +36,11 @@ static void ds_config_serialize_known(FILE *f, struct ds_config *cfg) {
     fprintf(f, "enable_pulseaudio=%d\n", cfg->pulseaudio);
     fprintf(f, "enable_anland=%d\n", cfg->anland);
     fprintf(f, "enable_wayland=%d\n", cfg->wayland);
+    if (strcmp(cfg->compositor, "zygone") == 0) {
+       fprintf(f, "compositor=zygone\n");
+     } else {
+      fprintf(f, "compositor=trierarch\n");
+    }
   }
   fprintf(f, "enable_hw_access=%d\n", cfg->hw_access);
   fprintf(f, "enable_gpu_mode=%d\n", cfg->gpu_mode);
