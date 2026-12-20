@@ -24,6 +24,7 @@ data class ContainerConfigState(
     val tx11ExtraFlags: String = "",
     val enableAnland: Boolean = false,
     val enableWayland: Boolean = false,
+    val compositor: String = "trierarch",
     val enableVirgl: Boolean = false,
     val virglExtraFlags: String = "",
     val enablePulseaudio: Boolean = false,
@@ -66,6 +67,7 @@ fun ContainerInfo.toConfigState(): ContainerConfigState = ContainerConfigState(
     tx11ExtraFlags = tx11ExtraFlags,
     enableAnland = enableAnland,
     enableWayland = enableWayland,
+    compositor = compositor.ifBlank { "trierarch" },
     enableVirgl = enableVirgl,
     virglExtraFlags = virglExtraFlags,
     enablePulseaudio = enablePulseaudio,
@@ -111,6 +113,9 @@ fun ContainerInfo.withConfig(state: ContainerConfigState): ContainerInfo = copy(
     tx11ExtraFlags = state.tx11ExtraFlags,
     enableAnland = state.enableAnland,
     enableWayland = state.enableWayland,
+    compositor = state.compositor
+        .takeIf { it == "trierarch" || it == "zygone" }
+        ?: "trierarch",
     enableVirgl = state.enableVirgl,
     virglExtraFlags = state.virglExtraFlags,
     enablePulseaudio = state.enablePulseaudio,
