@@ -123,15 +123,9 @@ void ds_env_save(const char *path, struct ds_config *cfg) {
   if (is_android() && !cfg->x11 && !cfg->anland) {
     fprintf(f, "export QT_QPA_PLATFORM='wayland'\n");
     fprintf(f, "export XDG_SESSION_TYPE='wayland'\n");
-    fprintf(f, "export WAYLAND_DISPLAY='/run/wayland/wayland-trierarch'\n");
     fprintf(f, "export KWIN_COMPOSE='Q'\n");
     fprintf(f, "export KWIN_OPENGL_INTERFACE='egl'\n");
-    fprintf(f, "export LIBGL_ALWAYS_SOFTWARE='0'\n");
     fprintf(f, "export WLR_BACKENDS='wayland'\n");
-    fprintf(f, "export WLR_RENDERER='pixman'\n");
-    fprintf(f, "export DISABLE_RTKIT='1'\n");
-    fprintf(f, "export GALLIUM_DRIVER='freedreno'\n");
-    fprintf(f, "export MESA_LOADER_DRIVER_OVERRIDE='kgsl'\n");
   }
   if (ds_mount_api_shim_wanted(cfg))
     fprintf(f, "export LIBMOUNT_FORCE_MOUNT2='always'\n");
