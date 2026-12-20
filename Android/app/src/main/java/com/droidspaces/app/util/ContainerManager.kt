@@ -119,14 +119,11 @@ data class ContainerInfo(
         appendLine("enable_pulseaudio=${if (enablePulseaudio) "1" else "0"}")
         appendLine("enable_wayland=${if (enableWayland) "1" else "0"}")
 
-       // Store compositor selection with this container's Wayland configuration.
-       if (enableWayland) {
-           val selectedCompositor = compositor
-               .takeIf { it == "trierarch" || it == "zygone" }
-               ?: "trierarch"
-
-           appendLine("compositor=$selectedCompositor")
-        }
+        val selectedCompositor = compositor
+           .takeIf { it == "trierarch" || it == "zygone" }
+           ?: "trierarch"
+ 
+        appendLine("compositor=$selectedCompositor")
 
         appendLine("selinux_permissive=${if (selinuxPermissive) "1" else "0"}")
         appendLine("allow_sandboxing=${if (allowSandboxing) "1" else "0"}")
