@@ -191,6 +191,33 @@ int ds_zygone_stop(const char *container_name)
     return ds_zygone_command(0, container_name);
 }
 
+pid_t ds_zygone_start_async(const char *container_name)
+{
+    if (!container_name || !container_name[0]) {
+        ds_warn("[Zygone] async start: missing container name");
+        return -1;
+    }
+
+    pid_t pid = fork();
+
+    if (pid < 0) {
+        ds_warn("[Zygone] worker fork failed: %s",
+                strerror(errno));
+        return -1;
+    }
+
+    if (pid == 0) {
+        int rc = ds_zygone_start(container_name);
+
+        _exit(rc == 0 ? EXIT_SUCCESS : EXIT_FAILURE);
+    }
+
+    ds_log("[Zygone] worker launched: pid=%d container=%s",
+           (int)pid, container_name);
+
+    return pid;
+}
+
 int ds_zygone_setup_socket(const char *container_name)
 {
     if (!container_name || !container_name[0]) {
