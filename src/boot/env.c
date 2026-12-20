@@ -120,12 +120,34 @@ void ds_env_save(const char *path, struct ds_config *cfg) {
     fprintf(f, "export GALLIUM_DRIVER='virpipe'\n");
   if (is_android() && cfg->pulseaudio)
     fprintf(f, "export PULSE_SERVER='unix:" DS_PULSE_SOCKET "'\n");
-  if (is_android() && !cfg->x11 && !cfg->anland) {
-    fprintf(f, "export QT_QPA_PLATFORM='wayland'\n");
-    fprintf(f, "export XDG_SESSION_TYPE='wayland'\n");
-    fprintf(f, "export KWIN_COMPOSE='Q'\n");
-    fprintf(f, "export KWIN_OPENGL_INTERFACE='egl'\n");
-    fprintf(f, "export WLR_BACKENDS='wayland'\n");
+  if (is_android() && cfg->wayland &&
+      !cfg->x11 && !cfg->anland) {
+
+    if (strcmp(cfg->compositor, "zygone") == 0) {
+
+      /* Zygone: remove inherited Trierarch socket variables. */
+      fprintf(f, "unset WAYLAND_DISPLAY\n");
+      fprintf(f, "unset WAYLAND_SOCKET\n");
+
+      /* Absolute path to the bind-mounted Zygone socket. */
+      fprintf(f, "export WAYLAND_DISPLAY='/run/zygone/wayland-0'\n");
+
+      fprintf(f, "export QT_QPA_PLATFORM='wayland'\n");
+      fprintf(f, "export XDG_SESSION_TYPE='wayland'\n");
+      fprintf(f, "export KWIN_COMPOSE='Q'\n");
+      fprintf(f, "export KWIN_OPENGL_INTERFACE='egl'\n");
+      fprintf(f, "export WLR_BACKENDS='wayland'\n");
+
+    } else {
+
+      /* Trierarch: preserve the existing Wayland configuration. */
+      fprintf(f, "export WAYLAND_DISPLAY='/run/wayland/wayland-trierarch'\n");
+      fprintf(f, "export QT_QPA_PLATFORM='wayland'\n");
+      fprintf(f, "export XDG_SESSION_TYPE='wayland'\n");
+      fprintf(f, "export KWIN_COMPOSE='Q'\n");
+      fprintf(f, "export KWIN_OPENGL_INTERFACE='egl'\n");
+      fprintf(f, "export WLR_BACKENDS='wayland'\n");
+    }
   }
   if (ds_mount_api_shim_wanted(cfg))
     fprintf(f, "export LIBMOUNT_FORCE_MOUNT2='always'\n");
