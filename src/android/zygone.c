@@ -143,22 +143,23 @@ static int ds_zygone_start_host(const char *container_name)
     return 0;
 }
 
-int ds_zygone_setup_socket(struct container_config *cfg)
+int ds_zygone_setup_socket(const char *container_name)
 {
     struct stat st;
 
     /*
      * CONTEXT NOTE:
-     * Forward the selected container name to Zygone.
-     * Called before pivot_root().
+     * Container name is supplied by the Droidspaces boot dispatcher.
+     * Zygone does not need access to the complete configuration.
      */
-    if (!cfg) {
-        ds_warn("[Zygone] configuration unavailable");
+    if (!container_name || !container_name[0]) {
+        ds_warn("[Zygone] container name unavailable");
         return -1;
     }
 
-    if (ds_zygone_start_host(cfg->containerName) < 0) {
-        ds_warn("[Zygone] lifecycle setup failed");
+    if (ds_zygone_start_host(container_name) < 0) {
+        ds_warn("[Zygone] lifecycle setup failed: container=%s",
+                container_name);
         return -1;
     }
 
