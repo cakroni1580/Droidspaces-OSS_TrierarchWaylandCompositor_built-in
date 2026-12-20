@@ -59,6 +59,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.compose.material3.FilterChip
 import com.droidspaces.app.R
 import com.droidspaces.app.ui.theme.DsIcons
 import com.droidspaces.app.ui.theme.JetBrainsMono
