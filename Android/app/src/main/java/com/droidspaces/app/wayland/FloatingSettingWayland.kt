@@ -57,9 +57,18 @@ private val WAYLAND_SCALE_VALUES = listOf(
     100, 125, 150, 175, 200, 225, 250
 )
 
+/**
+ * CONTEXT NOTE:
+ * Zygone berjalan pada Android host melalui root shell.
+ * Tidak menggunakan native renderer Trierarch.
+ *
+ * Perintah:
+ * cd /data/local/tmp && ./zygone show
+ */
 private object ZygoneBinary {
 
     private const val TAG = "ZygoneBinary"
+
     const val PATH = "/data/local/tmp/zygone"
 
     fun isAvailable(): Boolean {
@@ -77,19 +86,75 @@ private object ZygoneBinary {
                 .use { it.readText() }
 
             val exitCode = process.waitFor()
-            val available = exitCode == 0
 
             Log.i(
                 TAG,
                 "Binary check: path=$PATH " +
-                    "available=$available exit=$exitCode output=$output"
+                    "exit=$exitCode output=$output"
             )
 
-            available
+            exitCode == 0
+
         } catch (e: Exception) {
-            Log.e(TAG, "Cannot check Zygone binary: $PATH", e)
+            Log.e(TAG, "Binary check failed", e)
             false
         }
+    }
+
+    fun openDisplay(activity: ComponentActivity) {
+
+        // CONTEXT NOTE:
+        // Jalankan root process di background agar command show
+        // tidak memblokir UI selama display Zygone aktif.
+        Thread({
+            try {
+                Log.i(TAG, "Launching Zygone display")
+
+                val process = ProcessBuilder(
+                    "su",
+                    "-c",
+                    "cd /data/local/tmp && ./zygone show"
+                )
+                    .redirectErrorStream(true)
+                    .start()
+
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        Log.i(TAG, "zygone: $line")
+                    }
+                }
+
+                val exitCode = process.waitFor()
+
+                Log.i(TAG, "Zygone show exited: $exitCode")
+
+                if (exitCode != 0) {
+                    activity.runOnUiThread {
+                        if (!activity.isFinishing && !activity.isDestroyed) {
+                            Toast.makeText(
+                                activity,
+                                "Failed to open Zygone display " +
+                                    "(exit=$exitCode)",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
+
+            } catch (e: Exception) {
+                Log.e(TAG, "Cannot execute Zygone", e)
+
+                activity.runOnUiThread {
+                    if (!activity.isFinishing && !activity.isDestroyed) {
+                        Toast.makeText(
+                            activity,
+                            "Cannot open Zygone display",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        }, "ZygoneDisplay").start()
     }
 }
 
@@ -838,6 +903,17 @@ private fun WaylandSettingsContent(
                           color = scheme.onSurfaceVariant
                      )
                  }
+                   Button(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onOpenZygone,
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text(
+                        text = "Tap to Open Display",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
              }
          }
 
