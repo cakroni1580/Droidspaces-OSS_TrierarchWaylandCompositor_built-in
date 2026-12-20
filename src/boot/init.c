@@ -578,10 +578,18 @@ int internal_boot(struct ds_config *cfg) {
    * by wayland.c.
    */
   
-  if (is_android() && cfg->wayland && !cfg->x11 && !cfg->anland) {
-    if (ds_setup_wayland_socket() < 0) {
-      ds_warn("[Wayland] early socket staging failed; continuing boot");
-    }
+  if (is_android() && cfg->wayland &&
+      !cfg->x11 && !cfg->anland) {
+
+      if (cfg->compositor &&
+          strcmp(cfg->compositor, "zygone") == 0) {
+
+          ds_zygone_setup_socket();
+
+      } else {
+
+          ds_setup_wayland_socket();
+      } 
   }
 
   /* 17. pivot_root with MS_MOVE+chroot fallback for ramfs/rootfs environments
