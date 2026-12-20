@@ -584,7 +584,7 @@ int internal_boot(struct ds_config *cfg) {
       if (strcmp(cfg->compositor, "zygone") == 0) {
 
           ds_log("[Wayland] selected compositor: zygone");
-          ds_zygone_setup_socket();
+          ds_zygone_setup_socket(cfg);
 
       } else {
 
