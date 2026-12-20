@@ -73,6 +73,10 @@ void ds_anland_load_sock(struct ds_config *cfg);
 
 int ds_setup_wayland_socket(void);
 int ds_zygone_setup_socket(const char *container_name);
+
+int ds_zygone_start(const char *container_name);
+
+int ds_zygone_stop(const char *container_name);
 int check_wayland_needs(void);
 
 /* firmware.c */
