@@ -300,27 +300,26 @@ object FloatingSettingWayland {
                                 dialog.dismiss()
                                    ZygoneBinary.openDisplay(activity)
                                 }
-                          },
+                           },
 
-                          onApply = { compositor, renderer, mode, scale ->
-                              applySettings(
-                                 context = activity,
-                                 appContext = appContext,
-                                 compositor = compositor,
-                                 renderer = renderer,
-                                 mode = mode,
-                                 scale = scale
-                             )
+                           onApply = { compositor, renderer, mode, scale ->
+                               applySettings(
+                                  context = activity,
+                                  appContext = appContext,
+                                  compositor = compositor,
+                                  renderer = renderer,
+                                  mode = mode,
+                                  scale = scale
+                              )
 
-                             dialog.dismiss()
-                           }
-                        )
-                     )
-                  }
-               }
-            }
+                              dialog.dismiss()
+                            }
+                         )
+                      }
+                   }
+                }
 
-            dialog.setContentView(composeView)
+                dialog.setContentView(composeView)
 
                  dialog.window?.apply {
                     setBackgroundDrawable(
@@ -411,7 +410,7 @@ object FloatingSettingWayland {
             // Pertahankan compositor sebelumnya.
             Log.w(
                 TAG,
-              v "Zygone binary unavailable: ${ZygoneBinary.PATH}"
+                "Zygone binary unavailable: ${ZygoneBinary.PATH}"
             )
 
             Toast.makeText(
