@@ -57,6 +57,31 @@ private val WAYLAND_SCALE_VALUES = listOf(
     100, 125, 150, 175, 200, 225, 250
 )
 
+private object CompositorSettingWayland {
+
+    const val TRIERARCH = "trierarch"
+    const val ZYGONE = "zygone"
+
+    private const val PREFS = "wayland_compositor"
+    private const val KEY = "selected_compositor"
+
+    fun saved(context: Context): String {
+        return context.getSharedPreferences(
+            PREFS,
+            Context.MODE_PRIVATE
+        ).getString(KEY, TRIERARCH) ?: TRIERARCH
+    }
+
+    fun save(context: Context, compositor: String) {
+        context.getSharedPreferences(
+            PREFS,
+            Context.MODE_PRIVATE
+        ).edit()
+            .putString(KEY, compositor)
+            .apply()
+    }
+}
+
 /**
  * CONTEXT NOTE:
  * Resolve ComponentActivity from wrapped Context.
@@ -141,30 +166,35 @@ object FloatingSettingWayland {
                         }
                     ) {
                         WaylandSettingsContent(
-                           currentRenderer =
-                               RendererSettingWayland.savedRenderer(appContext),
+                           currentCompositor =
+                               CompositorSettingWayland.saved(appContext),
 
-                        currentMode =
-                            WaylandBridge.savedBufferMode(appContext),
+                          currentRenderer =
+                             RendererSettingWayland.savedRenderer(appContext),
 
-                        currentScale =
-                            WaylandBridge.savedDesktopScale(appContext),
+                         currentMode =
+                             WaylandBridge.savedBufferMode(appContext),
 
-                        onDismiss = {
-                            dialog.dismiss()
-                        },
+                          currentScale =
+                             WaylandBridge.savedDesktopScale(appContext),
 
-                        onApply = { renderer, mode, scale ->
-                            applySettings(
-                                context = activity,
-                                appContext = appContext,
-                                renderer = renderer,
-                                mode = mode,
-                                scale = scale
-                            )
+                          onDismiss = {
+                             dialog.dismiss()
+                          },
 
-                            dialog.dismiss()
-                         }
+                          onApply = { compositor, renderer, mode, scale ->
+                              applySettings(
+                                 context = activity,
+                                 appContext = appContext,
+                                 compositor = compositor,
+                                 renderer = renderer,
+                                 mode = mode,
+                                 scale = scale
+                             )
+
+                             dialog.dismiss()
+                           }
+                        )
                      )
                   }
                }
@@ -239,12 +269,39 @@ object FloatingSettingWayland {
      * Existing VirGL lifecycle and rollback behavior retained.
      */
     private fun applySettings(
-        context: Context,
-        appContext: Context,
-        renderer: String,
-        mode: String,
-        scale: Int
-    ) {
+    context: Context,
+    appContext: Context,
+    compositor: String,
+    renderer: String,
+    mode: String,
+    scale: Int
+) {
+    // CONTEXT NOTE:
+    // Zygone tidak menggunakan konfigurasi renderer,
+    // buffer dan desktop scale milik Trierarch.
+    val currentCompositor =
+        CompositorSettingWayland.saved(appContext)
+
+    if (compositor == CompositorSettingWayland.ZYGONE) {
+
+        CompositorSettingWayland.save(
+            appContext,
+            compositor
+        )
+
+        Log.i(
+            TAG,
+            "Selected compositor: Zygone"
+        )
+
+        Toast.makeText(
+            context,
+            "Zygone selected",
+            Toast.LENGTH_SHORT
+        ).show()
+
+        return
+    }
         val currentRenderer =
             RendererSettingWayland.savedRenderer(appContext)
 
@@ -260,7 +317,10 @@ object FloatingSettingWayland {
         val runtimeChanged =
             mode != currentMode || scale != currentScale
 
-        if (!rendererChanged && !runtimeChanged) {
+        val compositorChanged =
+            currentCompositor != compositor
+
+        if (!rendererChanged && !runtimeChanged && !compositorChanged) {
             return
         }
 
@@ -323,8 +383,11 @@ object FloatingSettingWayland {
                 return
             }
 
-            // PHASE 4:
-            // Stop VirGL only after successful switch.
+            // Simpan pilihan Trierarch setelah restart berhasil.
+            CompositorSettingWayland.save(
+               appContext,
+               CompositorSettingWayland.TRIERARCH
+            )
             if (
                 currentRenderer == "virgl" &&
                 renderer != "virgl"
@@ -376,12 +439,19 @@ object FloatingSettingWayland {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WaylandSettingsContent(
+    currentCompositor: String,
     currentRenderer: String,
     currentMode: String,
     currentScale: Int,
     onDismiss: () -> Unit,
-    onApply: (String, String, Int) -> Unit
+    onApply: (String, String, String, Int) -> Unit
 ) {
+    // CONTEXT NOTE:
+    // State compositor menentukan visibilitas pengaturan.
+    var selectedCompositor by remember {
+        mutableStateOf(currentCompositor)
+    }
+
     var selectedRenderer by remember {
         mutableStateOf(currentRenderer)
     }
@@ -477,6 +547,61 @@ private fun WaylandSettingsContent(
             HorizontalDivider(
                 color = scheme.outlineVariant.copy(alpha = 0.35f)
             )
+
+            // CONTEXT NOTE:
+            // Compositor selector selalu tampil di bagian atas.
+            Column(
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                SectionLabel("WAYLAND COMPOSITOR")
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+           ) {
+                listOf(
+                     CompositorSettingWayland.TRIERARCH to "Trierarch",
+                     CompositorSettingWayland.ZYGONE to "Zygone"
+                ).forEach { (value, label) ->
+
+                     val selected = selectedCompositor == value
+
+                     FilterChip(
+                         modifier = Modifier.weight(1f),
+
+                         selected = selected,
+
+                         onClick = {
+                             selectedCompositor = value
+                         },
+
+                         label = {
+                            Text(
+                               text = label,
+                               modifier = Modifier.fillMaxWidth(),
+                               textAlign = TextAlign.Center,
+                               fontSize = 12.sp
+                            )
+                         },
+
+                         colors = chipColors,
+
+                         border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selected,
+                            borderColor =
+                                scheme.outline.copy(alpha = 0.25f),
+                            selectedBorderColor =
+                                scheme.primary.copy(alpha = 0.65f)
+                        )
+                    )
+                }
+            }
+       }
+
+       // CONTEXT NOTE:
+       // Pengaturan berikut hanya berlaku untuk Trierarch.
+       if (selectedCompositor == CompositorSettingWayland.TRIERARCH) {
 
             // GRAPHICS RENDERER.
             Column(
@@ -596,13 +721,47 @@ private fun WaylandSettingsContent(
 
             // DESKTOP SCALE.
             DesktopScaleSlider(
-                value = selectedScale,
-                onValueChange = { selectedScale = it }
+               value = selectedScale,
+                  onValueChange = { selectedScale = it }
             )
 
-            HorizontalDivider(
-                color = scheme.outlineVariant.copy(alpha = 0.35f)
-            )
+            } else {
+
+                // CONTEXT NOTE:
+                // Zygone menggunakan SurfaceControl dan SurfaceFlinger
+                // untuk jalur presentasi Android.
+                Surface(
+                   modifier = Modifier.fillMaxWidth(),
+                   shape = RoundedCornerShape(14.dp),
+                   color = scheme.surfaceVariant.copy(alpha = 0.45f),
+                   tonalElevation = 0.dp
+                ) {
+                   Column(
+                       modifier = Modifier.padding(14.dp),
+                       verticalArrangement = Arrangement.spacedBy(6.dp)
+                  ) {
+                      Text(
+                          text = "Zygone Compositor",
+                          style = MaterialTheme.typography.titleMedium,
+                          fontWeight = FontWeight.SemiBold,
+                          color = scheme.primary
+                      )
+
+                      Text(
+                          text = "Zygone takes over display presentation " +
+                              "through Android SurfaceFlinger. " +
+                              "Trierarch renderer, buffer mode and " +
+                              "desktop scale settings are not used.",
+                          style = MaterialTheme.typography.bodySmall,
+                          color = scheme.onSurfaceVariant
+                     )
+                 }
+             }
+         }
+
+          HorizontalDivider(
+              color = scheme.outlineVariant.copy(alpha = 0.35f)
+          )
 
             // ACTIONS.
             Row(
@@ -621,13 +780,14 @@ private fun WaylandSettingsContent(
                 Button(
                     onClick = {
                         onApply(
+                            selectedCompositor,
                             selectedRenderer,
                             selectedMode,
-                            selectedScale
-                        )
-                    }
+                        selectedScale
+                    )
+                }
                 ) {
-                    Text("Apply")
+                   Text("Apply")
                 }
             }
         }
