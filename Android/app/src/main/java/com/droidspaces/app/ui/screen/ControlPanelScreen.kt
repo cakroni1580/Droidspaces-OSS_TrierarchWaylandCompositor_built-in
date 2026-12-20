@@ -292,81 +292,217 @@ private fun ZygoneDisplayAction() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    Button(
-        onClick = {
-            scope.launch {
-                // Check binary as root.
-                val available = withContext(Dispatchers.IO) {
+    // null = belum diperiksa, true = running, false = not running.
+    var zygoneRunning by remember { mutableStateOf<Boolean?>(null) }
+    var checking by remember { mutableStateOf(false) }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Status indicator: same visual pattern as Trierarch.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = when (zygoneRunning) {
+                    true -> MaterialTheme.colorScheme.primary
+                    false -> MaterialTheme.colorScheme.error
+                    null -> MaterialTheme.colorScheme.outlineVariant
+                },
+                modifier = Modifier.size(7.dp)
+            ) {}
+
+            Text(
+                text = when (zygoneRunning) {
+                    true -> "Zygone compositor active"
+                    false -> "Zygone compositor is not running"
+                    null -> "Zygone status not checked"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Button(
+            onClick = {
+                if (checking) return@Button
+
+                scope.launch {
+                    checking = true
+
                     try {
-                        val process = ProcessBuilder(
-                            "su",
-                            "-c",
-                            "[ -f /data/local/tmp/zygone ] && [ -x /data/local/tmp/zygone ]"
-                        ).redirectErrorStream(true).start()
+                        val result = withContext(Dispatchers.IO) {
+                            try {
+                                // Check binary availability first.
+                                val binaryCheck = ProcessBuilder(
+                                    "su",
+                                    "-c",
+                                    "[ -f /data/local/tmp/zygone ] && [ -x /data/local/tmp/zygone ]"
+                                ).redirectErrorStream(true).start()
 
-                        process.inputStream.bufferedReader().use { it.readText() }
-                        process.waitFor() == 0
-                    } catch (e: Exception) {
-                        Log.e("ControlPanelWayland", "Zygone binary check failed", e)
-                        false
-                    }
-                }
+                                binaryCheck.inputStream.bufferedReader().use {
+                                    it.readText()
+                                }
 
-                if (!available) {
-                    Toast.makeText(
-                        context,
-                        "Zygone binary unavailable. Install it first. See https://github.com/ravindu644/zygone/releases",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    return@launch
-                }
+                                if (binaryCheck.waitFor() != 0) {
+                                    return@withContext "binary_missing"
+                                }
 
-                // Launch outside the UI thread.
-                withContext(Dispatchers.IO) {
-                    try {
-                        val process = ProcessBuilder(
-                            "su",
-                            "-c",
-                            "cd /data/local/tmp && exec ./zygone show"
-                        ).redirectErrorStream(true).start()
+                                // Query actual compositor status.
+                                val statusProcess = ProcessBuilder(
+                                    "su",
+                                    "-c",
+                                    "cd /data/local/tmp && ./zygone status"
+                                ).redirectErrorStream(true).start()
 
-                        process.inputStream.bufferedReader().useLines { lines ->
-                            lines.forEach { line ->
-                                Log.i("ControlPanelWayland", "zygone: $line")
+                                val output = statusProcess.inputStream
+                                    .bufferedReader()
+                                    .use { it.readText() }
+                                    .trim()
+
+                                val exitCode = statusProcess.waitFor()
+
+                                Log.i(
+                                    "ControlPanelWayland",
+                                    "Zygone status: exit=$exitCode output=$output"
+                                )
+
+                                if (
+                                    exitCode == 0 &&
+                                    Regex(
+                                        """\brunning,\s*pid\s+\d+""",
+                                        RegexOption.IGNORE_CASE
+                                    ).containsMatchIn(output)
+                                ) {
+                                    "running"
+                                } else {
+                                    "not_running"
+                                }
+                            } catch (e: Exception) {
+                                Log.e(
+                                    "ControlPanelWayland",
+                                    "Zygone status check failed",
+                                    e
+                                )
+                                "check_failed"
                             }
                         }
 
-                        val exitCode = process.waitFor()
-                        Log.i("ControlPanelWayland", "Zygone exited: $exitCode")
+                        when (result) {
+                            "binary_missing" -> {
+                                zygoneRunning = false
 
-                        if (exitCode != 0) {
-                            context.mainExecutor.execute {
                                 Toast.makeText(
                                     context,
-                                    "Failed to open Zygone display (exit $exitCode)",
+                                    "Zygone binary unavailable. Install it first. See https://github.com/ravindu644/zygone/releases",
                                     Toast.LENGTH_LONG
                                 ).show()
                             }
-                        }
-                    } catch (e: Exception) {
-                        Log.e("ControlPanelWayland", "Zygone launch failed", e)
 
-                        context.mainExecutor.execute {
-                            Toast.makeText(
-                                context,
-                                "Failed to launch Zygone: ${e.message}",
-                                Toast.LENGTH_LONG
-                            ).show()
+                            "not_running" -> {
+                                zygoneRunning = false
+
+                                Toast.makeText(
+                                    context,
+                                    "Zygone compositor is not running.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+
+                            "check_failed" -> {
+                                zygoneRunning = false
+
+                                Toast.makeText(
+                                    context,
+                                    "Unable to check Zygone status.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+
+                            "running" -> {
+                                zygoneRunning = true
+
+                                // Only launch display after status confirms running.
+                                withContext(Dispatchers.IO) {
+                                    try {
+                                        val process = ProcessBuilder(
+                                            "su",
+                                            "-c",
+                                            "cd /data/local/tmp && exec ./zygone show"
+                                        ).redirectErrorStream(true).start()
+
+                                        process.inputStream.bufferedReader().useLines { lines ->
+                                            lines.forEach { line ->
+                                                Log.i(
+                                                    "ControlPanelWayland",
+                                                    "zygone: $line"
+                                                )
+                                            }
+                                        }
+
+                                        val exitCode = process.waitFor()
+
+                                        Log.i(
+                                            "ControlPanelWayland",
+                                            "Zygone show exited: $exitCode"
+                                        )
+
+                                        if (exitCode != 0) {
+                                            context.mainExecutor.execute {
+                                                Toast.makeText(
+                                                    context,
+                                                    "Failed to open Zygone display (exit $exitCode)",
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                            }
+                                        }
+                                    } catch (e: Exception) {
+                                        Log.e(
+                                            "ControlPanelWayland",
+                                            "Zygone display launch failed",
+                                            e
+                                        )
+
+                                        context.mainExecutor.execute {
+                                            Toast.makeText(
+                                                context,
+                                                "Failed to launch Zygone: ${e.message}",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                    }
+                                }
+                            }
                         }
+                    } finally {
+                        checking = false
                     }
                 }
+            },
+            enabled = !checking,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            if (checking) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Icon(
+                    Icons.Default.OpenInNew,
+                    contentDescription = null
+                )
             }
-        },
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Icon(Icons.Default.OpenInNew, contentDescription = null)
-        Spacer(Modifier.width(8.dp))
-        Text("Tap to Open Display")
+
+            Spacer(Modifier.width(8.dp))
+
+            Text(
+                if (checking) "Checking Zygone..."
+                else "Tap to Open Display"
+            )
+        }
     }
 }
 
