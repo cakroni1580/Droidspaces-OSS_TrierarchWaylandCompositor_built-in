@@ -264,9 +264,10 @@ fun ContainerConfigForm(
             !state.enableTermuxX11 &&
             !state.enableAnland
 
+        // AFTER
         SwitchItem(
-            icon = Icons.Default.DesktopWindows,
-            title = context.getString(R.string.enable_wayland),
+           icon = Icons.Default.DesktopWindows,
+           title = context.getString(R.string.enable_wayland),
             summary = when {
                 !waylandCompositorEnabled ->
                     context.getString(R.string.wayland_compositor_stopped)
@@ -281,7 +282,58 @@ fun ContainerConfigForm(
                 clearFocus()
                 onStateChange(state.copy(enableWayland = it))
             }
-        )
+         )
+
+         // Per-container compositor selection.
+        AnimatedVisibility(visible = state.enableWayland) {
+            Column(
+                 modifier = Modifier.padding(
+                    start = 56.dp,
+                    end = 16.dp,
+                    bottom = 16.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "Wayland compositor",
+                    style = MaterialTheme.typography.labelLarge
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = state.compositor == "trierarch",
+                        onClick = {
+                            clearFocus()
+                            onStateChange(state.copy(compositor = "trierarch"))
+                        },
+                        label = { Text("Trierarch") },
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    FilterChip(
+                        selected = state.compositor == "zygone",
+                         onClick = {
+                             clearFocus()
+                             onStateChange(state.copy(compositor = "zygone"))
+                        },
+                        label = { Text("Zygone") },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Text(
+                    when (state.compositor) {
+                        "zygone" -> "Use Zygone for this container."
+                        else -> "Use Trierarch for this container."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
         GroupDivider()
         SwitchItem(
             icon = Icons.Default.Layers,
