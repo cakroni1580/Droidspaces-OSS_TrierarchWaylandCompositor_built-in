@@ -13,7 +13,12 @@
  *
  * Trierarch wayland.c remains unchanged.
  */
+#define _GNU_SOURCE
+#include "droidspaces.h"
 
+#include "internal.h"
+
+#include "core/core.h"
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <sys/stat.h>
