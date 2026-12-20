@@ -28,8 +28,7 @@
 #include <string.h>
 #include <errno.h>
 
-#define DS_ZYGONE_BINARY_DIR  "/data/local/tmp"
-#define DS_ZYGONE_BINARY      DS_ZYGONE_BINARY_DIR "/zygone"
+#define DS_ZYGONE_BINARY "zygone"
 
 #define DS_ZYGONE_RUNTIME_SRC "/data/local/zygone"
 #define DS_ZYGONE_RUNTIME_DST "run/zygone"
@@ -45,7 +44,8 @@
  * Execute the actual binary without a shell.
  * Wait for the CLI command to return before continuing.
  */
-static int ds_zygone_command(int start)
+static int ds_zygone_command(int start,
+                             const char *container_name)
 {
     pid_t pid = fork();
 
@@ -56,23 +56,24 @@ static int ds_zygone_command(int start)
     }
 
     if (pid == 0) {
-        if (chdir(DS_ZYGONE_BINARY_DIR) < 0)
-            _exit(126);
-
+        /*
+         * CONTEXT NOTE:
+         * Resolve Zygone through Android PATH.
+         * Pass the actual container name to the compositor.
+         */
         if (start) {
-            execl(DS_ZYGONE_BINARY,
-                  "zygone",
-                  "start",
-                  "-n",
-                  "test",
-                  (char *)NULL);
+            execlp(DS_ZYGONE_BINARY,
+                   DS_ZYGONE_BINARY,
+                   "start",
+                   "-n",
+                   container_name,
+                   (char *)NULL);
         } else {
-            execl(DS_ZYGONE_BINARY,
-                  "zygone",
-                  "stop",
-                  (char *)NULL);
+            execlp(DS_ZYGONE_BINARY,
+                   DS_ZYGONE_BINARY,
+                   "stop",
+                   (char *)NULL);
         }
-
         _exit(127);
     }
 
@@ -97,8 +98,9 @@ static int ds_zygone_command(int start)
 
     int code = WEXITSTATUS(status);
 
-    ds_log("[Zygone] command=%s exit=%d",
-           start ? "start -n test" : "stop",
+    ds_log("[Zygone] command=%s container=%s exit=%d",
+           start ? "start" : "stop",
+           container_name ? container_name : "-",
            code);
 
     return code == 0 ? 0 : -1;
@@ -111,25 +113,10 @@ static int ds_zygone_command(int start)
  * A nonzero stop result is allowed because there may be
  * no previous instance running.
  */
-static int ds_zygone_start_host(void)
+static int ds_zygone_start_host(const char *container_name)
 {
-    struct stat st;
-
-    if (stat(DS_ZYGONE_BINARY, &st) < 0) {
-        ds_warn("[Zygone] binary unavailable: %s: %s",
-                DS_ZYGONE_BINARY, strerror(errno));
-        return -1;
-    }
-
-    if (!S_ISREG(st.st_mode)) {
-        ds_warn("[Zygone] binary is not a regular file: %s",
-                DS_ZYGONE_BINARY);
-        return -1;
-    }
-
-    if (access(DS_ZYGONE_BINARY, X_OK) < 0) {
-        ds_warn("[Zygone] binary not executable: %s: %s",
-                DS_ZYGONE_BINARY, strerror(errno));
+    if (!container_name || !container_name[0]) {
+        ds_warn("[Zygone] container name is empty");
         return -1;
     }
 
@@ -138,14 +125,16 @@ static int ds_zygone_start_host(void)
 
     ds_log("[Zygone] stopping previous global instance");
 
-    if (ds_zygone_command(0) < 0) {
+    if (ds_zygone_command(0, container_name) < 0) {
         ds_warn("[Zygone] stop returned nonzero; continuing");
     }
 
-    ds_log("[Zygone] starting global instance: test");
+    ds_log("[Zygone] starting global instance: %s",
+           container_name);
 
-    if (ds_zygone_command(1) < 0) {
-        ds_warn("[Zygone] start failed");
+    if (ds_zygone_command(1, container_name) < 0) {
+        ds_warn("[Zygone] start failed: container=%s",
+                container_name);
         return -1;
     }
 
@@ -154,24 +143,22 @@ static int ds_zygone_start_host(void)
     return 0;
 }
 
-int ds_zygone_setup_socket(void)
+int ds_zygone_setup_socket(struct container_config *cfg)
 {
     struct stat st;
 
     /*
      * CONTEXT NOTE:
-     * Start Zygone before checking the runtime directory.
-     * The binary may create the directory during startup.
+     * Forward the selected container name to Zygone.
+     * Called before pivot_root().
      */
-    if (ds_zygone_start_host() < 0) {
-        ds_warn("[Zygone] lifecycle setup failed");
+    if (!cfg) {
+        ds_warn("[Zygone] configuration unavailable");
         return -1;
     }
 
-    if (stat(DS_ZYGONE_RUNTIME_SRC, &st) < 0 ||
-        !S_ISDIR(st.st_mode)) {
-        ds_warn("[Zygone] runtime directory unavailable: %s",
-                DS_ZYGONE_RUNTIME_SRC);
+    if (ds_zygone_start_host(cfg->containerName) < 0) {
+        ds_warn("[Zygone] lifecycle setup failed");
         return -1;
     }
 
