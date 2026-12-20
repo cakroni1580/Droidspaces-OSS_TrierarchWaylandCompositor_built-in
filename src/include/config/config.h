@@ -125,6 +125,7 @@ struct ds_config {
   int pulseaudio;          /* --pulse-audio (Android only) */
   int anland;              /* --anland: embed anland display daemon (Android) */
   int wayland;             /* --wayland (Android only) */
+  char compositor[16];
   int volatile_mode;       /* --volatile */
   int unprivileged;        /* --unprivileged: run in a user namespace */
   int disable_ipv6;        /* --disable-ipv6 */
