@@ -206,7 +206,7 @@ int ds_zygone_setup_socket(const char *container_name)
     setenv("WLR_BACKENDS", "wayland", 1);
 
     ds_log("[Zygone] WAYLAND_DISPLAY=%s",
-           /run/zygone/wayland-0);
+           "/run/zygone/wayland-0");
 
     return 0;
 }
