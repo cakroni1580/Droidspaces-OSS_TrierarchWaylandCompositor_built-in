@@ -57,6 +57,42 @@ private val WAYLAND_SCALE_VALUES = listOf(
     100, 125, 150, 175, 200, 225, 250
 )
 
+private object ZygoneBinary {
+
+    private const val TAG = "ZygoneBinary"
+    const val PATH = "/data/local/tmp/zygone"
+
+    fun isAvailable(): Boolean {
+        return try {
+            val process = ProcessBuilder(
+                "su",
+                "-c",
+                "[ -f '$PATH' ] && [ -x '$PATH' ]"
+            )
+                .redirectErrorStream(true)
+                .start()
+
+            val output = process.inputStream
+                .bufferedReader()
+                .use { it.readText() }
+
+            val exitCode = process.waitFor()
+            val available = exitCode == 0
+
+            Log.i(
+                TAG,
+                "Binary check: path=$PATH " +
+                    "available=$available exit=$exitCode output=$output"
+            )
+
+            available
+        } catch (e: Exception) {
+            Log.e(TAG, "Cannot check Zygone binary: $PATH", e)
+            false
+        }
+    }
+}
+
 private object CompositorSettingWayland {
 
     const val TRIERARCH = "trierarch"
@@ -284,6 +320,29 @@ object FloatingSettingWayland {
 
     if (compositor == CompositorSettingWayland.ZYGONE) {
 
+        // CONTEXT NOTE:
+        // Jangan menyimpan Zygone apabila binary belum tersedia
+        // atau belum memiliki permission executable.
+        if (!ZygoneBinary.isAvailable()) {
+
+            Log.w(
+                TAG,
+                "Zygone unavailable: ${ZygoneBinary.PATH}"
+            )
+
+            Toast.makeText(
+                context,
+                "Zygone unavailable.\n" +
+                    "Check binary and executable permission:\n" +
+                    ZygoneBinary.PATH,
+                Toast.LENGTH_LONG
+            ).show()
+
+            // Pertahankan compositor sebelumnya.
+            return
+        }
+
+        // Binary tersedia dan executable.
         CompositorSettingWayland.save(
             appContext,
             compositor
@@ -291,7 +350,7 @@ object FloatingSettingWayland {
 
         Log.i(
             TAG,
-            "Selected compositor: Zygone"
+            "Selected compositor: Zygone, binary=${ZygoneBinary.PATH}"
         )
 
         Toast.makeText(
