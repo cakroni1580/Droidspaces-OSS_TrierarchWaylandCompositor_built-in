@@ -69,6 +69,7 @@ data class ContainerInfo(
     val runAtBootPriority: Int = 0,
     val enableAnland: Boolean = false,
     val enableWayland: Boolean = false,
+    val compositor: String = "trierarch",
     val status: ContainerStatus = ContainerStatus.STOPPED,
     val pid: Int? = null,
     val useSparseImage: Boolean = false,
@@ -117,6 +118,16 @@ data class ContainerInfo(
         if (virglExtraFlags.isNotBlank()) appendLine("virgl_extra_flags=$virglExtraFlags")
         appendLine("enable_pulseaudio=${if (enablePulseaudio) "1" else "0"}")
         appendLine("enable_wayland=${if (enableWayland) "1" else "0"}")
+
+       // Store compositor selection with this container's Wayland configuration.
+       if (enableWayland) {
+           val selectedCompositor = compositor
+               .takeIf { it == "trierarch" || it == "zygone" }
+               ?: "trierarch"
+
+           appendLine("compositor=$selectedCompositor")
+        }
+
         appendLine("selinux_permissive=${if (selinuxPermissive) "1" else "0"}")
         appendLine("allow_sandboxing=${if (allowSandboxing) "1" else "0"}")
         appendLine("volatile_mode=${if (volatileMode) "1" else "0"}")
@@ -441,6 +452,11 @@ object ContainerManager {
                 virglExtraFlags = configMap["virgl_extra_flags"] ?: "",
                 enablePulseaudio = configMap["enable_pulseaudio"] == "1",
                 enableWayland = configMap["enable_wayland"] == "1",
+                compositor = configMap["compositor"]
+                    ?.trim()
+                    ?.lowercase()
+                    ?.takeIf { it == "trierarch" || it == "zygone" }
+                    ?: "trierarch",
                 selinuxPermissive = configMap["selinux_permissive"] == "1",
                 allowSandboxing = (configMap["allow_sandboxing"] ?: configMap["allow_userns"]) == "1",
                 volatileMode = configMap["volatile_mode"] == "1",
