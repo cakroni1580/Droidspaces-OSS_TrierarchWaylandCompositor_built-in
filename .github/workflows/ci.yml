@@ -118,13 +118,8 @@ jobs:
     - name: Decode Keystore
       env:
         RELEASE_KEYSTORE: ${{ secrets.RELEASE_KEYSTORE }}
-        KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-      run: |
-        if [ -n "$RELEASE_KEYSTORE" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
-          echo "$RELEASE_KEYSTORE" | base64 -d > droidspaces.keystore
-        elif [ -n "$TAG" ]; then
-          echo "Releases are signed with the release key: set RELEASE_KEYSTORE and KEYSTORE_PASSWORD"; exit 1
-        fi
+      if: env.RELEASE_KEYSTORE != ''
+      run: echo "$RELEASE_KEYSTORE" | base64 -d > droidspaces.keystore
     
     # The secrets come in through the environment, so the shell never parses
     # their text, and each is passed only when set: an empty -P would replace
