@@ -74,6 +74,19 @@
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        
+        <service
+            android:name=".wayland.WaylandForegroundService"
+            android:enabled="true"
+            android:exported="false"
+            android:process=":wayland"
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse">
+
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Persistent Wayland compositor for Droidspaces graphical container sessions" />
+        </service>
 
         <service
             android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
