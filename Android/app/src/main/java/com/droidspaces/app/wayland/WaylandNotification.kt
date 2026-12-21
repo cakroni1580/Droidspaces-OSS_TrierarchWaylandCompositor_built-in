@@ -10,6 +10,10 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
@@ -103,6 +107,66 @@ object WaylandNotification {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
+    }
+    
+    // CONTEXT: Dipanggil dari main process, bukan dari service :wayland.
+    // ID 2001 khusus notification Zygone; ID 2002 tetap milik service Trierarch.
+    fun publishZygone(context: Context) {
+        val app = context.applicationContext
+
+        try {
+            addShortcut(app)
+
+            val permissionGranted =
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                    ContextCompat.checkSelfPermission(
+                        app,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED
+
+            val manager = NotificationManagerCompat.from(app)
+
+            if (!permissionGranted || !manager.areNotificationsEnabled()) {
+                Log.w(TAG, "Zygone notification skipped: notifications disabled")
+                return
+            }
+
+            ensureChannel(app)
+
+            val pendingIntent = PendingIntent.getActivity(
+                app,
+                0,
+                displayIntent(app),
+                PendingIntent.FLAG_UPDATE_CURRENT or
+                    PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val notification = NotificationCompat.Builder(app, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setContentTitle("Wayland — Zygone")
+                .setContentText("Tap to open display")
+                .setContentIntent(pendingIntent)
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .setOnlyAlertOnce(true)
+                .setCategory(NotificationCompat.CATEGORY_SERVICE)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .build()
+
+            manager.notify(NOTIFICATION_ID, notification)
+            Log.i(TAG, "Zygone notification published")
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to publish Zygone display entry", e)
+        }
+    }
+
+    fun clearZygone(context: Context) {
+        val app = context.applicationContext
+
+        // CONTEXT: Jangan hapus shortcut milik Trierarch di sini.
+        // Shortcut memakai ID yang sama untuk kedua compositor.
+        NotificationManagerCompat.from(app).cancel(NOTIFICATION_ID)
+        Log.i(TAG, "Zygone notification cancelled")
     }
 
     /**
