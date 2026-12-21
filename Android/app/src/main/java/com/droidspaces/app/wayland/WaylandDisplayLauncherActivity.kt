@@ -39,14 +39,29 @@ class WaylandDisplayLauncherActivity : Activity() {
     }
 
     private fun openTrierarch() {
-        // CONTEXT: Pertahankan lifecycle display Trierarch.
-        val intent = Intent(this, WaylandActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-        }
+        // CONTEXT NOTE:
+        // Foreground service owns the native compositor lifecycle.
+        // Never start JNI directly from the launcher process.
+        try {
+            WaylandForegroundService.start(
+                context = this,
+                bufferMode = WaylandBridge.savedBufferMode(this),
+                desktopScalePercent = WaylandBridge.savedDesktopScale(this)
+            )
 
-        startActivity(intent)
-        finish()
+            val intent = Intent(this, WaylandActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+            }
+
+            startActivity(intent)
+
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to start Trierarch display", e)
+            showMessage("Unable to start Trierarch: ${e.message}")
+        } finally {
+            finish()
+        }
     }
 
     private fun openZygone() {
