@@ -38,7 +38,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.sp
 import com.droidspaces.app.util.Constants
-import com.droidspaces.app.wayland.WaylandBridge
+import com.droidspaces.app.wayland.WaylandServiceConnection
 import android.util.Log
 import android.widget.Toast
 import kotlinx.coroutines.Dispatchers
@@ -93,6 +93,22 @@ fun ControlPanelScreen(
     val entries = rememberAnimatedEntries(runningContainers) { it.name }
 
     val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(context) {
+        WaylandServiceConnection.connect(context)
+
+        onDispose {
+            WaylandServiceConnection.disconnect()
+        }
+    }
+
+    // Refresh state ketika Control Panel kembali aktif.
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(
+            Lifecycle.State.STARTED
+        ) {
+            WaylandServiceConnection.refreshState()
+        }
+    }
 
     // Poll only while this screen is composed (i.e. the Panel tab is selected)
     // AND the app is in the foreground (Lifecycle STARTED).  repeatOnLifecycle
@@ -182,10 +198,10 @@ fun ControlPanelScreen(
                         }
                         if (Constants.isArm64 && hasWaylandContainer) {
                             WaylandDisplayCard(
-                                 selectedCompositor = selectedCompositor,
-                                 trierarchRunning = WaylandBridge.isRunning,
-                                 onSelectCompositor = selectCompositor,
-                                 onOpenTrierarch = onNavigateToWaylandDisplay
+                               selectedCompositor = selectedCompositor,
+                               trierarchRunning = WaylandServiceConnection.isRunning,
+                               onSelectCompositor = selectCompositor,
+                               onOpenTrierarch = onNavigateToWaylandDisplay
                            )
                         }
                     }
@@ -528,8 +544,16 @@ private fun TrierarchDisplayAction(
             ) {}
 
             Text(
-                if (running) "Trierarch compositor active"
-                else "Trierarch compositor is not running",
+                text = when {
+                    !WaylandServiceConnection.isConnected ->
+                        "Connecting to Wayland service..."
+
+                running ->
+                    "Trierarch compositor active"
+
+                else ->
+                    "Trierarch compositor is not running"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
