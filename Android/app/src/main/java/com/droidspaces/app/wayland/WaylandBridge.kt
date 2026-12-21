@@ -75,6 +75,10 @@ object WaylandBridge {
              BUFFER_DMABUF
          }
          val scale = desktopScalePercent.coerceIn(100, 250)
+         android.util.Log.i(
+             "TrierarchWayland",
+             "Restart requested: buffer=$mode scale=$scale%"
+         )
 
          if (isRunning || activeBufferMode != null) {
              stop()
@@ -112,7 +116,17 @@ object WaylandBridge {
          return started
      }
 
-    /** True when the compositor is running. Observed by Compose directly. */
+    /**
+     * Native compositor state in the current process.
+     *
+     * CONTEXT NOTE:
+     * WaylandBridge runs inside the :wayland process.
+     *
+     * Main process must obtain compositor state through
+     * WaylandServiceConnection / Messenger IPC.
+     *
+     * This state is not shared across Android processes.
+     */
     var isRunning by mutableStateOf(false)
         private set
 
@@ -129,6 +143,31 @@ object WaylandBridge {
 
     @JvmStatic
     fun start(context: Context, bufferMode: String, desktopScalePercent: Int): Boolean {
+        val processName = if (
+            android.os.Build.VERSION.SDK_INT >=
+            android.os.Build.VERSION_CODES.P
+        ) {
+            android.app.Application.getProcessName()
+        } else {
+            runCatching {
+                File("/proc/self/cmdline")
+                    .readText()
+                    .substringBefore('\u0000')
+                    .trim()
+            }.getOrDefault("")
+        }
+
+        val expectedProcess = "${context.packageName}:wayland"
+
+        if (processName != expectedProcess) {
+            android.util.Log.e(
+                "TrierarchWayland",
+                "Refusing native start: " +
+                    "process=$processName expected=$expectedProcess"
+            )
+
+            return false
+        }
         // Simpan application context agar aman dari Activity lifecycle.
         appContext = context.applicationContext
         val runtime = File(context.filesDir, "wayland/runtime")
@@ -171,24 +210,22 @@ object WaylandBridge {
             lastSurface?.takeIf { it.isValid }?.let { nativeAttachSurface(it) }
         }
         isRunning = started
-        
-        if (started) {
-           WaylandNotification.show(appContext)
-        } else {
-           WaylandNotification.hide(appContext)
-        }
-        
         return started
     }
 
     @JvmStatic
     fun stop() {
         nativeStop()
+        android.util.Log.i(
+            "TrierarchWayland",
+            "Stopping native Wayland compositor"
+        )
         activeBufferMode = null
         isRunning = false
-        if (::appContext.isInitialized) {
-            WaylandNotification.hide(appContext)
-        }
+        android.util.Log.i(
+            "TrierarchWayland",
+            "Native Wayland compositor stopped"
+        )
     }
 
     @JvmStatic
