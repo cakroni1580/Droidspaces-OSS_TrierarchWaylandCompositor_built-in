@@ -194,7 +194,14 @@ class WaylandForegroundService : Service() {
         desktopScalePercent: Int
     ) {
         if (WaylandBridge.isRunning) {
+
             Log.i(TAG, "Compositor already running")
+
+            // CONTEXT:
+            // Pastikan shortcut tetap tersedia ketika service
+            // menerima request start saat compositor sudah aktif.
+            publishDisplayShortcut()
+
             broadcastState()
             return
         }
@@ -206,7 +213,7 @@ class WaylandForegroundService : Service() {
         )
 
         try {
-            // JNI initialization occurs only in :wayland.
+            // JNI initialization tetap di process :wayland.
             WaylandBridge.start(
                 applicationContext,
                 bufferMode,
@@ -218,6 +225,12 @@ class WaylandForegroundService : Service() {
                 "Compositor running=${WaylandBridge.isRunning}"
             )
 
+            // CONTEXT:
+            // Shortcut dipublikasikan setelah native compositor aktif.
+            if (WaylandBridge.isRunning) {
+                publishDisplayShortcut()
+            }
+
         } catch (e: Exception) {
             Log.e(TAG, "Compositor startup failed", e)
         } catch (e: LinkageError) {
@@ -226,18 +239,40 @@ class WaylandForegroundService : Service() {
 
         broadcastState()
     }
+    private fun publishDisplayShortcut() {
+        try {
+            WaylandNotification.addShortcut(applicationContext)
+
+            Log.i(TAG, "Wayland display shortcut published")
+
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to publish Wayland shortcut", e)
+        }
+    }
 
     private fun stopCompositor() {
-        if (!WaylandBridge.isRunning) {
-            return
+
+        if (WaylandBridge.isRunning) {
+
+            Log.i(TAG, "Stopping Trierarch compositor")
+
+            try {
+                WaylandBridge.stop()
+            } catch (e: Exception) {
+                Log.e(TAG, "Compositor shutdown failed", e)
+            }
         }
 
-        Log.i(TAG, "Stopping Trierarch compositor")
-
+        // CONTEXT NOTE:
+        // Cleanup shortcut ketika foreground service berhenti.
+        // Bukan ketika SurfaceDestroyed atau WaylandActivity ditutup.
         try {
-            WaylandBridge.stop()
+            WaylandNotification.removeShortcut(applicationContext)
+
+            Log.i(TAG, "Wayland display shortcut removed")
+
         } catch (e: Exception) {
-            Log.e(TAG, "Compositor shutdown failed", e)
+            Log.e(TAG, "Unable to remove Wayland shortcut", e)
         }
 
         broadcastState()
@@ -298,38 +333,7 @@ class WaylandForegroundService : Service() {
     }
 
     private fun buildNotification(): Notification {
-
-        val builder = if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-        ) {
-            Notification.Builder(this, CHANNEL_ID)
-        } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(this)
-        }
-
-        builder
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle("Wayland compositor")
-            .setContentText("Trierarch compositor is running")
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-
-        packageManager.getLaunchIntentForPackage(packageName)
-            ?.let { launchIntent ->
-
-                val pendingIntent = PendingIntent.getActivity(
-                    this,
-                    0,
-                    launchIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or
-                        PendingIntent.FLAG_IMMUTABLE
-                )
-
-                builder.setContentIntent(pendingIntent)
-            }
-
-        return builder.build()
+        return WaylandNotification.build(this)
     }
 
     override fun onDestroy() {
