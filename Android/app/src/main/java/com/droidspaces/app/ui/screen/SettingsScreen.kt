@@ -56,6 +56,7 @@ import com.droidspaces.app.util.PreferencesManager
 import com.droidspaces.app.util.LocaleHelper
 import com.droidspaces.app.util.Constants
 import com.droidspaces.app.wayland.WaylandBridge
+import com.droidspaces.app.wayland.WaylandServiceConnection
 import com.droidspaces.app.util.ContributorManager
 import android.graphics.BitmapFactory
 import android.util.Base64
@@ -121,12 +122,31 @@ fun SettingsScreen(
         .collectAsStateWithLifecycle(initialValue = prefsManager.isSymlinkEnabled)
     val treatAs64Bit by prefsManager.treatAs64BitFlow
         .collectAsStateWithLifecycle(initialValue = prefsManager.treatAs64Bit)
-   // Wayland compositor preference.
-   // This represents the desired state, not the compositor's runtime state.
-   val isWaylandEnabled by prefsManager.waylandCompositorEnabledFlow
-    .collectAsStateWithLifecycle(
-        initialValue = prefsManager.isWaylandCompositorEnabled
-    )
+    // Desired compositor state, persisted in SharedPreferences.
+    val isWaylandEnabled by prefsManager.waylandCompositorEnabledFlow
+        .collectAsStateWithLifecycle(
+            initialValue = prefsManager.isWaylandCompositorEnabled
+        )
+
+    // Runtime state received from the :wayland process via Messenger IPC.
+    val isWaylandRunning = WaylandServiceConnection.isRunning
+    val isWaylandConnected = WaylandServiceConnection.isConnected
+
+    // Bind to the remote service while SettingsScreen is active.
+    // Binding does not start the native compositor.
+    DisposableEffect(context.applicationContext) {
+        val appContext = context.applicationContext
+
+        if (Constants.isArm64) {
+            WaylandServiceConnection.connect(appContext)
+        }
+
+        onDispose {
+            if (Constants.isArm64) {
+                WaylandServiceConnection.disconnect()
+            }
+        }
+    }
 
     // Listen for locale changes and sync daemon mode from disk
     LaunchedEffect(Unit) {
@@ -198,39 +218,54 @@ fun SettingsScreen(
                 )
 
                 // Wayland Compositor Toggle (ARM64 only)
+                //
+                // Native compositor lifecycle is owned by the foreground service
+                // running inside the dedicated :wayland process.
+                //
+                // Do not call WaylandBridge.start()/stop() directly from this process.
                 if (Constants.isArm64) {
-                GroupDivider()
+                    GroupDivider()
 
-                val isWaylandRunning = WaylandBridge.isRunning
+                    SwitchItem(
+                       icon = Icons.Default.DesktopWindows,
+                       title = context.getString(R.string.wayland_compositor),
 
-                SwitchItem(
-                  icon = Icons.Default.DesktopWindows,
-                  title = context.getString(R.string.wayland_compositor),
-                  summary = if (isWaylandRunning) {
-                      "Wayland compositor is running"
-                  } else {
-                      context.getString(R.string.wayland_compositor_stopped)
-                },
-                checked = isWaylandEnabled,
-                enabled = isRootAvailable,
-                onCheckedChange = { checked ->
-                   // Persist the global preference first. The Flow updates the switch
-                   // and the container configuration reconciliation automatically.
-                   prefsManager.isWaylandCompositorEnabled = checked
+                    // Runtime status comes from IPC, not local JNI state.
+                    summary = when {
+                       isWaylandRunning ->
+                          "Wayland compositor is running"
 
-                   if (checked) {
-                       WaylandBridge.start(
-                           context,
-                           WaylandBridge.BUFFER_DMABUF,
-                           100
-                      )
-                   } else {
-                           WaylandBridge.stop()
+                       isWaylandEnabled && !isWaylandConnected ->
+                          "Connecting to Wayland service"
+
+                       else ->
+                          context.getString(R.string.wayland_compositor_stopped)
+                     },
+
+                     checked = isWaylandEnabled,
+                     enabled = isRootAvailable,
+
+                     onCheckedChange = { checked ->
+                         // Persist desired state for container configuration.
+                         prefsManager.isWaylandCompositorEnabled = checked
+
+                         if (checked) {
+                             // Start compositor through the foreground service.
+                             // JNI initialization happens inside :wayland.
+                             WaylandServiceConnection.start(
+                                 context = context.applicationContext,
+                                 bufferMode = WaylandBridge.BUFFER_DMABUF,
+                                 desktopScalePercent = 100
+                             )
+                          } else {
+                             // Stop the remote compositor and release IPC binding.
+                             WaylandServiceConnection.stop(
+                                 context = context.applicationContext
+                             )
                           }
                       }
                    )
                 }
-
                 GroupDivider()
 
                 val isBackendAvailable = appStateViewModel.isBackendAvailable
