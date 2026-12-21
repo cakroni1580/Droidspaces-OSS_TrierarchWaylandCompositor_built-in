@@ -65,7 +65,7 @@
             android:excludeFromRecents="false"
 
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="adjustResize" />
         
         <activity
             android:name=".wayland.WaylandDisplayLauncherActivity"
