@@ -768,9 +768,6 @@ fun DroidspacesNavigation(
 
                 WaylandServiceConnection.start(
                     context = displayContext,
-                    bufferMode = WaylandBridge.savedBufferMode(displayContext),
-                    desktopScalePercent =
-                         WaylandBridge.savedDesktopScale(displayContext)
                 )
 
                 displayContext.startActivity(
