@@ -19,6 +19,40 @@ object WaylandServiceConnection {
 
     private const val TAG = "WaylandConnection"
 
+    // CONTEXT NOTE:
+    // Kontrak runtime settings antara main process dan :wayland.
+    // Jangan mengakses WaylandBridge dari main process karena
+    // object tersebut melakukan System.loadLibrary() saat inisialisasi.
+
+    const val BUFFER_SHM = "shm"
+    const val BUFFER_DMABUF = "dmabuf"
+
+    // Harus identik dengan preference milik WaylandBridge.
+    private const val SETTINGS_PREFS = "wayland_runtime_settings"
+    private const val KEY_BUFFER_MODE = "buffer_mode"
+    private const val KEY_DESKTOP_SCALE = "desktop_scale_percent"
+
+    fun savedBufferMode(context: Context): String {
+        val prefs = context.applicationContext.getSharedPreferences(
+            SETTINGS_PREFS,
+            Context.MODE_PRIVATE
+        )
+
+        return prefs.getString(KEY_BUFFER_MODE, BUFFER_DMABUF)
+            ?.takeIf { it == BUFFER_SHM || it == BUFFER_DMABUF }
+            ?: BUFFER_DMABUF
+    }
+
+    fun savedDesktopScale(context: Context): Int {
+        val prefs = context.applicationContext.getSharedPreferences(
+            SETTINGS_PREFS,
+            Context.MODE_PRIVATE
+        )
+
+        return prefs.getInt(KEY_DESKTOP_SCALE, 100)
+            .coerceIn(100, 250)
+    }
+
     private var remote: Messenger? = null
 
     private var bound = false
@@ -201,15 +235,33 @@ object WaylandServiceConnection {
      */
     fun start(
         context: Context,
-        bufferMode: String = WaylandBridge.BUFFER_DMABUF,
-        desktopScalePercent: Int = 100
+        bufferMode: String = savedBufferMode(context),
+        desktopScalePercent: Int = savedDesktopScale(context)
     ) {
-        connect(context)
+        val app = context.applicationContext
+
+        val mode = if (bufferMode == BUFFER_SHM) {
+            BUFFER_SHM
+        } else {
+            BUFFER_DMABUF
+        }
+
+        val scale = desktopScalePercent.coerceIn(100, 250)
+
+        // CONTEXT NOTE:
+        // Main process hanya membaca settings dan meminta service start.
+        // Native compositor tetap dimiliki process :wayland.
+        Log.i(
+            TAG,
+            "Starting Wayland service: buffer=$mode scale=$scale%"
+        )
+
+        connect(app)
 
         WaylandForegroundService.start(
-            context,
-            bufferMode,
-            desktopScalePercent
+            app,
+            mode,
+            scale
         )
     }
 
