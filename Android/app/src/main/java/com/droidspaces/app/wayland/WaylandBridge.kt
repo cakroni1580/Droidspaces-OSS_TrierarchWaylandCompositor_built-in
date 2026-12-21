@@ -23,7 +23,7 @@ object WaylandBridge {
     }
 
     /** Buffer path the running server was started with, or null when stopped. */
-    private var activeBufferMode: String? = null
+    var activeBufferMode: String? = null
 
    // CONTEXT NOTE:
    // Persistent runtime settings untuk FloatingSettingWayland.
