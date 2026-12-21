@@ -51,14 +51,20 @@ object WaylandNotification {
      */
     private fun displayIntent(context: Context): Intent {
         return Intent(
-            context,
+            context.applicationContext,
             WaylandDisplayLauncherActivity::class.java
         ).apply {
+
+            // CONTEXT: Notification dan shortcut tidak membawa
+            // selected_compositor sebagai extra.
+            //
+            // Launcher membaca preference terbaru dari Control Panel
+            // setiap kali intent diterima.
+
             action = "com.droidspaces.app.OPEN_WAYLAND_DISPLAY"
 
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
     }
 
