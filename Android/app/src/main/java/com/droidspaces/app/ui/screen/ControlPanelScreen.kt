@@ -39,6 +39,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.sp
 import com.droidspaces.app.util.Constants
 import com.droidspaces.app.wayland.WaylandServiceConnection
+import com.droidspaces.app.util.PreferencesManager
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.util.Log
 import android.widget.Toast
 import kotlinx.coroutines.Dispatchers
@@ -67,6 +69,14 @@ fun ControlPanelScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val systemStatsViewModel: SystemStatsViewModel = viewModel()
+    val prefsManager = remember {
+        PreferencesManager.getInstance(context.applicationContext)
+    }
+
+    val isWaylandEnabled by prefsManager.waylandCompositorEnabledFlow
+        .collectAsStateWithLifecycle(
+            initialValue = prefsManager.isWaylandCompositorEnabled
+        )
     val compositorPrefs = remember {
         context.getSharedPreferences(
             "wayland_compositor",
@@ -196,14 +206,36 @@ fun ControlPanelScreen(
                         val hasWaylandContainer = runningContainers.any {
                             it.enableWayland && !it.enableTermuxX11 && !it.enableAnland
                         }
-                        if (Constants.isArm64 && hasWaylandContainer) {
+                        if (
+                            Constants.isArm64 &&
+                            isWaylandEnabled &&
+                            hasWaylandContainer
+                        ) {
                             WaylandDisplayCard(
-                               selectedCompositor = selectedCompositor,
-                               trierarchRunning = WaylandServiceConnection.isRunning,
-                               onSelectCompositor = selectCompositor,
-                               onOpenTrierarch = onNavigateToWaylandDisplay
+                                selectedCompositor = selectedCompositor,
+                                trierarchRunning = WaylandServiceConnection.isRunning,
+                                onSelectCompositor = selectCompositor,
+
+                                // [CONTEXT: DISPLAY LAUNCH GUARD]
+                                // Periksa kembali preference sebelum menjalankan navigasi.
+                                // Mencegah callback lama membuka compositor setelah toggle OFF.
+                                onOpenTrierarch = {
+                                   if (prefsManager.isWaylandCompositorEnabled) {
+                                       onNavigateToWaylandDisplay()
+                                   } else {
+                                       Log.i(
+                                          "ControlPanelWayland",
+                                          "Display launch ignored: Wayland disabled in Settings"
+                                       )
+
+                                       scope.showError(
+                                          snackbarHostState,
+                                          "Wayland compositor is disabled in Settings"
+                                       )
+                                   }
+                               }
                            )
-                        }
+                       }
                     }
                 }
             }
