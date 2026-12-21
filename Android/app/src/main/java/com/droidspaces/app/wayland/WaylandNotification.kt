@@ -15,6 +15,8 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import com.droidspaces.app.R
+import android.content.ComponentName
+import com.droidspaces.app.MainActivity
 
 object WaylandNotification {
 
