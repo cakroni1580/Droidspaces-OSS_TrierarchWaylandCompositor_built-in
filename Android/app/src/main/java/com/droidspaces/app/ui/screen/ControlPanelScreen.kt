@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.sp
 import com.droidspaces.app.util.Constants
 import com.droidspaces.app.wayland.WaylandServiceConnection
+import com.droidspaces.app.wayland.WaylandNotification
 import com.droidspaces.app.util.PreferencesManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.util.Log
@@ -117,6 +118,32 @@ fun ControlPanelScreen(
                 "ControlPanelWayland",
                 "Unable to persist compositor=$normalized"
             )
+        }
+    }
+
+    val hasRunningWayland = containerViewModel.containerList.any {
+        it.isRunning && it.enableWayland &&
+             !it.enableTermuxX11 && !it.enableAnland
+    }
+
+    // CONTEXT: Zygone tidak memakai WaylandForegroundService.
+    // Publikasikan entry saat pilihan dan container memenuhi kondisi ini.
+    // Jangan cleanup di onDispose: pindah tab bukan berarti container berhenti.
+    LaunchedEffect(
+        selectedCompositor,
+        isWaylandEnabled,
+        hasRunningWayland,
+        Constants.isArm64
+    ) {
+        if (
+            Constants.isArm64 &&
+            isWaylandEnabled &&
+            hasRunningWayland &&
+            selectedCompositor == "zygone"
+        ) {
+            WaylandNotification.publishZygone(context)
+        } else {
+            WaylandNotification.clearZygone(context)
         }
     }
 
