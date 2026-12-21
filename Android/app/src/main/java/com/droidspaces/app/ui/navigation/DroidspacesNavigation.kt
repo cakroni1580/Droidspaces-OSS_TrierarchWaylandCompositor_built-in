@@ -371,15 +371,13 @@ fun DroidspacesNavigation(
                     navController.navigate(Screen.Terminal.createRoute(containerName))
                     },
                 onNavigateToWaylandDisplay = {
+                    WaylandServiceConnection.start(context)
+
+                    // Activity dibuka secara terpisah dari permintaan start service.
                     context.startActivity(
-                        WaylandServiceConnection.start(
-                            context = context,
-                            bufferMode = WaylandBridge.savedBufferMode(context),
-                            desktopScalePercent = WaylandBridge.savedDesktopScale(context)
-                        )
                         Intent(context, WaylandActivity::class.java).apply {
                             addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                        } 
+                        }
                     )
                 }
             )
@@ -766,16 +764,14 @@ fun DroidspacesNavigation(
 
             LaunchedEffect(Unit) {
 
-                WaylandServiceConnection.start(
-                    context = displayContext,
-                )
+                WaylandServiceConnection.start(displayContext)
 
                 displayContext.startActivity(
                     Intent(
-                        displayContext,
-                        WaylandActivity::class.java
+                       displayContext,
+                       WaylandActivity::class.java
                     ).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                       addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                     }
                 )
 
