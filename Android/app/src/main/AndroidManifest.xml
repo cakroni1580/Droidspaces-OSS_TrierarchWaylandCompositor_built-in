@@ -53,6 +53,7 @@
         <activity
             android:name=".WaylandActivity"
             android:exported="true"
+            android:process=":wayland"
             android:theme="@style/AppTheme"
 
             android:icon="@mipmap/ic_launcher"
