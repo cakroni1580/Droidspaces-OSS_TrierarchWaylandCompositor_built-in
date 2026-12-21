@@ -50,7 +50,6 @@ import com.droidspaces.app.ui.screen.ContainerTerminalScreen
 import com.droidspaces.app.ui.viewmodel.ContainerInstallationViewModel
 import com.droidspaces.app.ui.viewmodel.ContainerViewModel
 import com.droidspaces.app.WaylandActivity
-import com.droidspaces.app.wayland.WaylandSurfaceView
 import com.droidspaces.app.wayland.WaylandServiceConnection
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.layout.fillMaxSize
