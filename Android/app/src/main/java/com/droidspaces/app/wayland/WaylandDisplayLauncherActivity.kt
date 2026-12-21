@@ -25,16 +25,32 @@ class WaylandDisplayLauncherActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val compositor = getSharedPreferences(
+        // CONTEXT: Selalu baca pilihan terbaru saat notification
+        // atau shortcut ditekan, bukan saat notification dibuat.
+        val prefs = applicationContext.getSharedPreferences(
             PREFS_NAME,
             Context.MODE_PRIVATE
-        ).getString(PREF_COMPOSITOR, "trierarch") ?: "trierarch"
+        )
 
-        Log.i(TAG, "Opening display: compositor=$compositor")
+        val compositor = prefs.getString(
+            PREF_COMPOSITOR,
+            "trierarch"
+        ) ?: "trierarch"
+
+        Log.i(
+            TAG,
+            "Opening selected compositor=$compositor"
+        )
 
         when (compositor) {
             "zygone" -> openZygone()
-            else -> openTrierarch()
+            "trierarch" -> openTrierarch()
+
+            else -> {
+                Log.w(TAG, "Unknown compositor=$compositor")
+                showMessage("Unknown compositor: $compositor")
+                finish()
+            }
         }
     }
 
