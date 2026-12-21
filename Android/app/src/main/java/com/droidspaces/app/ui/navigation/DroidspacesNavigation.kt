@@ -51,6 +51,7 @@ import com.droidspaces.app.ui.viewmodel.ContainerInstallationViewModel
 import com.droidspaces.app.ui.viewmodel.ContainerViewModel
 import com.droidspaces.app.WaylandActivity
 import com.droidspaces.app.wayland.WaylandSurfaceView
+import com.droidspaces.app.wayland.WaylandServiceConnection
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.layout.fillMaxSize
 import com.droidspaces.app.util.ContainerManager
@@ -372,6 +373,11 @@ fun DroidspacesNavigation(
                     },
                 onNavigateToWaylandDisplay = {
                     context.startActivity(
+                        WaylandServiceConnection.start(
+                            context = context,
+                            bufferMode = WaylandBridge.savedBufferMode(context),
+                            desktopScalePercent = WaylandBridge.savedDesktopScale(context)
+                        )
                         Intent(context, WaylandActivity::class.java).apply {
                             addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                         } 
@@ -752,12 +758,34 @@ fun DroidspacesNavigation(
             popEnterTransition = defaultEnterTransition,
             popExitTransition = defaultExitTransition,
         ) {
-            AndroidView(
-                modifier = androidx.compose.ui.Modifier.fillMaxSize(),
-                factory = { context ->
-                    WaylandSurfaceView(context)
-                }
-            )
+            val displayContext = LocalContext.current
+
+            // CONTEXT NOTE:
+            // Compatibility route untuk pemanggilan WaylandDisplay lama.
+            // Jangan membuat WaylandSurfaceView di main process.
+            // Surface dan native compositor harus berada di :wayland.
+
+            LaunchedEffect(Unit) {
+
+                WaylandServiceConnection.start(
+                    context = displayContext,
+                    bufferMode = WaylandBridge.savedBufferMode(displayContext),
+                    desktopScalePercent =
+                         WaylandBridge.savedDesktopScale(displayContext)
+                )
+
+                displayContext.startActivity(
+                    Intent(
+                        displayContext,
+                        WaylandActivity::class.java
+                    ).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                    }
+                )
+
+                // Kembali ke screen sebelumnya setelah Activity dibuka.
+                navController.popBackStack()
+            }
         }
     }
 }
