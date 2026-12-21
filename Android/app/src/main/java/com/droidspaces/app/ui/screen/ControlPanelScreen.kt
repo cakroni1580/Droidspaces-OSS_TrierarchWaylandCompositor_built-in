@@ -92,10 +92,32 @@ fun ControlPanelScreen(
     }
 
     val selectCompositor: (String) -> Unit = { compositor ->
-        selectedCompositor = compositor
-        compositorPrefs.edit()
-            .putString("selected_compositor", compositor)
-            .apply()
+
+        // CONTEXT: Single source of truth untuk Control Panel,
+        // notification dan dynamic shortcut.
+        val normalized = when (compositor) {
+            "zygone" -> "zygone"
+            else -> "trierarch"
+        }
+
+        // Simpan sebelum pilihan digunakan oleh launcher.
+        val saved = compositorPrefs.edit()
+            .putString("selected_compositor", normalized)
+            .commit()
+
+        if (saved) {
+            selectedCompositor = normalized
+
+            Log.i(
+                "ControlPanelWayland",
+                "Selected compositor=$normalized"
+            )
+        } else {
+            Log.w(
+                "ControlPanelWayland",
+                "Unable to persist compositor=$normalized"
+            )
+        }
     }
 
     // Get running containers - derived from ViewModel state
