@@ -561,7 +561,7 @@ private fun TrierarchDisplayAction(
 
         Button(
             onClick = onOpenDisplay,
-            enabled = running,
+            enabled = true,
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Default.OpenInNew, contentDescription = null)
