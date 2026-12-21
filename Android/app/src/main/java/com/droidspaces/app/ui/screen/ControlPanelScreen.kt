@@ -291,6 +291,7 @@ private fun WaylandDisplayCard(
 private fun ZygoneDisplayAction() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val zygoneBinary = "/bin/zygone"
 
     // null = belum diperiksa, true = running, false = not running.
     var zygoneRunning by remember { mutableStateOf<Boolean?>(null) }
@@ -339,7 +340,7 @@ private fun ZygoneDisplayAction() {
                                 val binaryCheck = ProcessBuilder(
                                     "su",
                                     "-c",
-                                    "[ -f /data/local/tmp/zygone ] && [ -x /data/local/tmp/zygone ]"
+                                    "[ -f $zygoneBinary ] && [ -x $zygoneBinary ]"
                                 ).redirectErrorStream(true).start()
 
                                 binaryCheck.inputStream.bufferedReader().use {
@@ -354,7 +355,7 @@ private fun ZygoneDisplayAction() {
                                 val statusProcess = ProcessBuilder(
                                     "su",
                                     "-c",
-                                    "cd /data/local/tmp && ./zygone status"
+                                    "$zygoneBinary status"
                                 ).redirectErrorStream(true).start()
 
                                 val output = statusProcess.inputStream
@@ -430,7 +431,7 @@ private fun ZygoneDisplayAction() {
                                         val process = ProcessBuilder(
                                             "su",
                                             "-c",
-                                            "cd /data/local/tmp && exec ./zygone show"
+                                            "exec $zygoneBinary show"
                                         ).redirectErrorStream(true).start()
 
                                         process.inputStream.bufferedReader().useLines { lines ->
