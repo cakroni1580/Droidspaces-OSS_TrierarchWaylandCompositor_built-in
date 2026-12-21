@@ -66,8 +66,6 @@
 
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:windowSoftInputMode="adjustResize">
-
-        </activity>
         
         <activity
             android:name=".wayland.WaylandDisplayLauncherActivity"
@@ -75,7 +73,6 @@
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-        </activity>
 
         <service
             android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
