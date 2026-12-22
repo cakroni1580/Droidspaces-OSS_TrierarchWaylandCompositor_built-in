@@ -54,6 +54,52 @@ object RendererSettingWayland {
             PREFS_NAME,
             Context.MODE_PRIVATE
         )
+        
+   @JvmStatic
+   @Synchronized
+   fun initializeDefaults(context: Context) {
+       val prefs = preferences(context)
+
+       val renderer = prefs.getString(
+           KEY_GRAPHICS_RENDERER,
+           RENDERER_AUTO
+       )?.takeIf {
+           it in supportedRenderers
+       } ?: RENDERER_AUTO
+
+       val buffer = prefs.getString(
+           "buffer_mode",
+           "dmabuf"
+       )?.takeIf {
+           it == "shm" || it == "dmabuf"
+       } ?: "dmabuf"
+
+       val editor = prefs.edit()
+       var changed = false
+
+       if (!prefs.contains(KEY_GRAPHICS_RENDERER)) {
+           editor.putString(KEY_GRAPHICS_RENDERER, renderer)
+           changed = true
+       }
+
+       if (!prefs.contains(KEY_RENDERER_ENVIRONMENT)) {
+           editor.putString(
+               KEY_RENDERER_ENVIRONMENT,
+               buildRendererEnvironmentBlock(renderer, buffer)
+           )
+           changed = true
+       }
+
+       if (changed) {
+           editor.apply()
+
+           android.util.Log.i(
+               "RendererSettingWayland",
+               "Renderer defaults initialized: " +
+                   "renderer=$renderer buffer=$buffer"
+           )
+       }
+    }
 
     @JvmStatic
     fun savedRenderer(context: Context): String {
