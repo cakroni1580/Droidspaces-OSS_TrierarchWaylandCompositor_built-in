@@ -273,8 +273,9 @@ fun SettingsScreen(
                                     result.exceptionOrNull()
                                 )
                              }   
-                         }
-                     }
+                          }
+                       }
+                   )
                 }
                 GroupDivider()
 
