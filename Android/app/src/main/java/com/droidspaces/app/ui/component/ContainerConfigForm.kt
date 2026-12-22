@@ -127,9 +127,6 @@ fun ContainerConfigForm(
             state,
             waylandCompositorEnabled
         )
-        if (!waylandCompositorEnabled && s.enableWayland) {
-            s = s.copy(enableWayland = false)
-        }
 
         // Apply the seccomp correction to the already-normalized state.
         if (seccompOff(s.privileged) && usernsSupported) {
