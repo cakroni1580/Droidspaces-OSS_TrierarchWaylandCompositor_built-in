@@ -579,7 +579,102 @@ object ContainerManager {
 
     /** Ours, dummies and tunnels: type 1 links a macvlan cannot usefully sit on. */
     private val ETHERNET_SKIP = listOf("ds-", "dummy", "ifb", "gretap", "erspan", "p2p")
+    
+    suspend fun syncWaylandContainerConfigs(
+        enabled: Boolean
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val containers = listContainers()
+            val q = ContainerCommandBuilder::quote
 
+            for (container in containers) {
+                val dir = getContainerDirectory(container.name)
+                val configPath = "$dir/${Constants.CONTAINER_CONFIG_FILE}"
+
+                // CONTEXT:
+                // Marker ini menyimpan bahwa container sebelumnya
+                // menggunakan Wayland sebelum global toggle OFF.
+                val markerPath = "$dir/.wayland_restore"
+                val tempPath = "$configPath.wayland_tmp"
+
+                val command = if (!enabled) {
+                    """
+                    set -e
+
+                    CFG=${q(configPath)}
+                    MARKER=${q(markerPath)}
+                    TMP=${q(tempPath)}
+
+                    [ -f "${'$'}CFG" ] || exit 1
+
+                    # Simpan hanya container yang sebelumnya ON.
+                    if grep -q '^enable_wayland=1${'$'}' "${'$'}CFG"; then
+                        touch "${'$'}MARKER"
+
+                        cp -p "${'$'}CFG" "${'$'}TMP"
+                        sed 's/^enable_wayland=1${'$'}/enable_wayland=0/' \
+                            "${'$'}CFG" > "${'$'}TMP"
+
+                        sync
+                        mv -f "${'$'}TMP" "${'$'}CFG"
+                        sync
+                    fi
+                    """.trimIndent()
+                } else {
+                    """
+                    set -e
+
+                    CFG=${q(configPath)}
+                    MARKER=${q(markerPath)}
+                    TMP=${q(tempPath)}
+
+                    # Container tanpa marker tidak boleh diaktifkan.
+                    [ -f "${'$'}MARKER" ] || exit 0
+                    [ -f "${'$'}CFG" ] || exit 1
+
+                    cp -p "${'$'}CFG" "${'$'}TMP"
+
+                    sed 's/^enable_wayland=0${'$'}/enable_wayland=1/' \
+                        "${'$'}CFG" > "${'$'}TMP"
+
+                    # Jangan menghapus marker sebelum config tersimpan.
+                    sync
+                    mv -f "${'$'}TMP" "${'$'}CFG"
+                    sync
+
+                    rm -f "${'$'}MARKER"
+                    sync
+                    """.trimIndent()
+                }
+
+                val result = Root.change(command)
+
+                if (!result.isSuccess) {
+                    return@withContext Result.failure(
+                        IOException(
+                            "Wayland config sync failed for " +
+                                "${container.name}: ${result.errorText()}"
+                        )
+                    )
+                }
+
+                android.util.Log.i(
+                    "ContainerManager",
+                    "Wayland config synced: " +
+                        "container=${container.name} global=$enabled"
+                )
+            }
+
+            Result.success(Unit)
+        } catch (e: Exception) {
+            android.util.Log.e(
+                "ContainerManager",
+                "Wayland config synchronization failed",
+                e
+            )
+            Result.failure(e)
+        }
+    }
     /**
      * Update container configuration.
      * Only updates the configurable options (hostname, flags), not name or rootfsPath.
