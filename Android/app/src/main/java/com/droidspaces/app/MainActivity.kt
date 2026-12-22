@@ -26,6 +26,7 @@ import androidx.core.view.WindowCompat
 import com.droidspaces.app.ui.navigation.DroidspacesNavigation
 import com.droidspaces.app.ui.theme.DroidspacesTheme
 import com.droidspaces.app.ui.theme.rememberThemeState
+import com.droidspaces.app.wayland.RendererSettingWayland
 
 class MainActivity : AppCompatActivity() {
 
@@ -48,6 +49,7 @@ class MainActivity : AppCompatActivity() {
         val splashScreen = installSplashScreen()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         super.onCreate(savedInstanceState)
+        RendererSettingWayland.initializeDefaults(applicationContext)
 
         // Set condition immediately - UI will hide splash when ready
         // Start with false to show UI immediately (content is ready)
