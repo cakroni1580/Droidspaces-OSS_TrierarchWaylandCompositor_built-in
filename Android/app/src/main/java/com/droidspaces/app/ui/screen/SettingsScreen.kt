@@ -253,9 +253,7 @@ fun SettingsScreen(
                              // Start compositor through the foreground service.
                              // JNI initialization happens inside :wayland.
                              WaylandServiceConnection.start(
-                                 context = context.applicationContext,
-                                 bufferMode = WaylandBridge.BUFFER_DMABUF,
-                                 desktopScalePercent = 100
+                                 context = context.applicationContext
                              )
                           } else {
                              // Stop the remote compositor and release IPC binding.
