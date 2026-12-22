@@ -27,6 +27,8 @@ import com.droidspaces.app.ui.navigation.DroidspacesNavigation
 import com.droidspaces.app.ui.theme.DroidspacesTheme
 import com.droidspaces.app.ui.theme.rememberThemeState
 import com.droidspaces.app.wayland.RendererSettingWayland
+import com.droidspaces.app.wayland.WaylandServiceConnection
+import com.droidspaces.app.util.PreferencesManager
 
 class MainActivity : AppCompatActivity() {
 
@@ -50,6 +52,29 @@ class MainActivity : AppCompatActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         super.onCreate(savedInstanceState)
         RendererSettingWayland.initializeDefaults(applicationContext)
+        val prefsManager = PreferencesManager.getInstance(applicationContext)
+
+        if (prefsManager.isWaylandCompositorEnabled) {
+
+             // Gunakan gate arsitektur yang sama dengan SettingsScreen.
+            if (com.droidspaces.app.util.Constants.isArm64) {
+
+                 android.util.Log.i(
+                    "MainActivity",
+                    "Wayland enabled, starting compositor service"
+                )
+
+                WaylandServiceConnection.start(applicationContext)
+            }
+
+        } else {
+
+             android.util.Log.i(
+                 "MainActivity",
+                 "Wayland disabled, skipping compositor startup"
+             )
+         }
+
 
         // Set condition immediately - UI will hide splash when ready
         // Start with false to show UI immediately (content is ready)
