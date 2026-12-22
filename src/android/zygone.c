@@ -38,20 +38,22 @@ static int ds_zygone_command(int start,
     }
 
     if (pid == 0) {
-        
-        if (start) {
-            execlp(DS_ZYGONE_BINARY,
-                   DS_ZYGONE_BINARY,
-                   "start",
-                   "-n",
-                   container_name,
-                   (char *)NULL);
-        } else {
-            execlp(DS_ZYGONE_BINARY,
-                   DS_ZYGONE_BINARY,
-                   "stop",
-                   (char *)NULL);
+        /*
+         * CONTEXT NOTE:
+         * Only allow guest-specific start.
+         * Never execute global Zygone stop from this helper.
+         */
+        if (!start || !container_name || !container_name[0]) {
+            _exit(1);
         }
+
+        execlp(DS_ZYGONE_BINARY,
+               DS_ZYGONE_BINARY,
+               "start",
+               "-n",
+               container_name,
+               (char *)NULL);
+
         _exit(127);
     }
 
@@ -93,23 +95,17 @@ static int ds_zygone_start_host(const char *container_name)
         return -1;
     }
 
-    ds_log("[Zygone] stopping previous global instance");
-
-    if (ds_zygone_command(0, container_name) < 0) {
-        ds_warn("[Zygone] stop returned nonzero; continuing");
-    }
-
-    ds_log("[Zygone] starting global instance: container=%s",
+    ds_log("[Zygone] starting guest: container=%s",
            container_name);
 
-    
+    /* No global 'zygone stop' here. */
     if (ds_zygone_command(1, container_name) < 0) {
         ds_warn("[Zygone] start failed: container=%s",
                 container_name);
         return -1;
     }
 
-    ds_log("[Zygone] start command exited successfully: container=%s",
+    ds_log("[Zygone] start command completed: container=%s",
            container_name);
 
     return 0;
@@ -131,10 +127,11 @@ int ds_zygone_start(const char *container_name)
 
 int ds_zygone_stop(const char *container_name)
 {
-    ds_log("[Zygone] lifecycle stop: container=%s",
+    ds_log("[Zygone] container stopped: %s; "
+           "skipping global compositor stop",
            container_name ? container_name : "-");
 
-    return ds_zygone_command(0, container_name);
+    return 0;
 }
 
 pid_t ds_zygone_start_async(const char *container_name)
