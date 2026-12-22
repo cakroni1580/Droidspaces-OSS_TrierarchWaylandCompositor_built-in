@@ -57,6 +57,7 @@ import com.droidspaces.app.util.LocaleHelper
 import com.droidspaces.app.util.Constants
 import com.droidspaces.app.wayland.WaylandBridge
 import com.droidspaces.app.wayland.WaylandServiceConnection
+import com.droidspaces.app.util.ContainerManager
 import com.droidspaces.app.util.ContributorManager
 import android.graphics.BitmapFactory
 import android.util.Base64
@@ -246,23 +247,34 @@ fun SettingsScreen(
                      enabled = isRootAvailable,
 
                      onCheckedChange = { checked ->
-                         // Persist desired state for container configuration.
-                         prefsManager.isWaylandCompositorEnabled = checked
+                         scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                ContainerManager.syncWaylandContainerConfigs(
+                                    enabled = checked
+                                )
+                            }
 
-                         if (checked) {
-                             // Start compositor through the foreground service.
-                             // JNI initialization happens inside :wayland.
-                             WaylandServiceConnection.start(
-                                 context = context.applicationContext
-                             )
-                          } else {
-                             // Stop the remote compositor and release IPC binding.
-                             WaylandServiceConnection.stop(
-                                 context = context.applicationContext
-                             )
-                          }
-                      }
-                   )
+                            if (result.isSuccess) {
+                                prefsManager.isWaylandCompositorEnabled = checked
+
+                                if (checked) {
+                                    WaylandServiceConnection.start(
+                                        context = context.applicationContext
+                                    )
+                                } else {
+                                    WaylandServiceConnection.stop(
+                                        context = context.applicationContext
+                                    )
+                                }
+                             } else {
+                                android.util.Log.e(
+                                    "SettingsScreen",
+                                    "Failed to synchronize Wayland container configs",
+                                    result.exceptionOrNull()
+                                )
+                             }   
+                         }
+                     }
                 }
                 GroupDivider()
 
