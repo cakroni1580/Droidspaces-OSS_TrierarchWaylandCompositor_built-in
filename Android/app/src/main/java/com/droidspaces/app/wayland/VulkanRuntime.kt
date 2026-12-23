@@ -44,7 +44,7 @@ object VulkanRuntime {
             WaylandBridge.configureVulkan(
                 adrenotoolsLibrary = adrenotools.absolutePath,
                 driverDir = driverDir.absolutePath + "/",
-                hookDir = adrenotools.parentFile!!.absolutePath + "/",
+                hookDir = nativeDir.absolutePath + "/",
                 tmpDir = tmpDir.absolutePath + "/",
             )
             enabled = true
