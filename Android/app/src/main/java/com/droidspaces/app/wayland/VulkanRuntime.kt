@@ -31,7 +31,7 @@ object VulkanRuntime {
             if (attempted) return enabled
             attempted = true
             val nativeDir = File(context.applicationInfo.nativeLibraryDir)
-            val adrenotools = File(nativeDir, "libadrenotools.so")
+            val adrenotools = File(nativeDir, "arm64/libadrenotools.so")
             val driverDir = File(context.filesDir, "vulkan/driver")
             val driver = File(driverDir, DRIVER_FILE)
             driverDir.mkdirs()
@@ -44,7 +44,7 @@ object VulkanRuntime {
             WaylandBridge.configureVulkan(
                 adrenotoolsLibrary = adrenotools.absolutePath,
                 driverDir = driverDir.absolutePath + "/",
-                hookDir = nativeDir.absolutePath + "/",
+                hookDir = adrenotools.parentFile!!.absolutePath + "/",
                 tmpDir = tmpDir.absolutePath + "/",
             )
             enabled = true
