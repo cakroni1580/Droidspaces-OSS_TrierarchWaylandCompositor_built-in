@@ -32,6 +32,14 @@ object VulkanRuntime {
             attempted = true
             val nativeDir = File(context.applicationInfo.nativeLibraryDir)
             val adrenotools = File(nativeDir, "arm64/libadrenotools.so")
+            Log.i(
+               TAG,
+               "nativeDir=${nativeDir.absolutePath} " +
+                   "adrenotools=${adrenotools.absolutePath} " +
+                   "exists=${adrenotools.exists()} " +
+                   "isFile=${adrenotools.isFile} " +
+                   "readable=${adrenotools.canRead()}"
+            )
             val driverDir = File(context.filesDir, "vulkan/driver")
             val driver = File(driverDir, DRIVER_FILE)
             driverDir.mkdirs()
