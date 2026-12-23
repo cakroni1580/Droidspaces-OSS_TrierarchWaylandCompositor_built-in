@@ -151,6 +151,16 @@ android {
         }
     }
 
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
+
     // AGP otherwise puts a dependency list, encrypted to Google Play's key, in the
     // signing block. It differs on every build, so no rebuild could match a
     // release, and F-Droid's scanner rejects it as a blob only Google can read.
