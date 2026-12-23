@@ -32,7 +32,7 @@ object VulkanRuntime {
             Log.w(TAG, "VULKAN_PATH_CHECK_V2 attempted=$attempted enabled=$enabled")
             attempted = true
             val nativeDir = File(context.applicationInfo.nativeLibraryDir)
-            val adrenotools = File(nativeDir, "arm64/libadrenotools.so")
+            val adrenotools = File(nativeDir, "libadrenotools.so")
             Log.w(
                 TAG,
                 "PATH_CHECK_V2 nativeDir=${nativeDir.absolutePath} " +
