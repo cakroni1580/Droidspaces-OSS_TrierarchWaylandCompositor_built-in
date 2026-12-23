@@ -29,16 +29,15 @@ object VulkanRuntime {
     fun ensureConfigured(context: Context): Boolean {
         synchronized(lock) {
             if (attempted) return enabled
+            Log.w(TAG, "VULKAN_PATH_CHECK_V2 attempted=$attempted enabled=$enabled")
             attempted = true
             val nativeDir = File(context.applicationInfo.nativeLibraryDir)
             val adrenotools = File(nativeDir, "arm64/libadrenotools.so")
-            Log.i(
+            Log.w(
                 TAG,
-                "nativeDir=${nativeDir.absolutePath} " +
-                    "adrenotools=${adrenotools.absolutePath} " +
-                    "exists=${adrenotools.exists()} " +
-                    "isFile=${adrenotools.isFile} " +
-                    "readable=${adrenotools.canRead()}"
+                "PATH_CHECK_V2 nativeDir=${nativeDir.absolutePath} " +
+                "adrenotools=${adrenotools.absolutePath} " +
+                "isFile=${adrenotools.isFile} readable=${adrenotools.canRead()}"
             )
             val driverDir = File(context.filesDir, "vulkan/driver")
             val driver = File(driverDir, DRIVER_FILE)
