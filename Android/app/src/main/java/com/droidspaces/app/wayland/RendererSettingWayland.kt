@@ -197,13 +197,12 @@ object RendererSettingWayland {
                 RENDERER_ADRENO -> {
                     add("TURNIP_KMD=kgsl")
                     add("FD_FORCE_KGSL=1")
+                    add("GALLIUM_DRIVER=freedreno")
                 }
             }
 
-            if (renderer != RENDERER_VIRGL &&
-                renderer != RENDERER_VENUS
-            ) {
-                add("QT_QUICK_BACKEND=software")
+            if (renderer == RENDERER_LLVMPIPE) {
+                    add("QT_QUICK_BACKEND=software")
             }
 
             if (buffer == WaylandBridge.BUFFER_SHM) {
