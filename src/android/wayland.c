@@ -62,8 +62,6 @@ static char *ds_trim(char *str) {
 #define DS_VIRGL_RUNTIME_TARGET "run/wayland/socket"
 #define DS_VIRGL_VTEST_SOCKET_SOURCE DS_APP_DST "/wayland/runtime/tvgd.sock"
 #define DS_VIRGL_VTEST_SOCKET_TARGET "run/wayland/socket/tvgd.sock"
-#define DS_IME_RUNTIME_SOURCE DS_APP_DST "/wayland/runtime/ime"
-#define DS_IME_RUNTIME_TARGET "run/wayland/ime"
 #define DS_IME_BRIDGE_NAME "trierarch-wayland-ime-bridge"
 #define DS_DMABUF_REPORT_NAME "trierarch-dmabuf-device-report"
 
@@ -287,194 +285,235 @@ static int ds_setup_virgl_runtime(void) {
 
     return 0;
 }
-/*
- * Detach only the IME runtime directory mount.
- *
- * Does not delete Android-side files or stop any bridge process.
- */
-static void ds_unmount_ime_runtime(void) {
-    if (umount2(DS_IME_RUNTIME_TARGET, MNT_DETACH) == 0) {
-        ds_log("[Wayland][IME] runtime directory unmounted");
-    } else if (errno != EINVAL && errno != ENOENT) {
-        ds_warn("[Wayland][IME] runtime unmount failed: %s",
-                strerror(errno));
-    }
-}
 
 /*
- * Expose the Android-installed IME runtime to the guest.
+ * CONTEXT NOTE:
+ * APK-extracted executables must never be executed from the Android
+ * app-data bind mount inside the container.
  *
- * Expected guest layout:
- *
- * /run/wayland/ime/
- * ├── trierarch-wayland-ime-bridge
- * └── trierarch-dmabuf-device-report
- *
- * Socket and state files are created by their respective runtime
- * processes. They must not be pre-created as regular files here.
+ * Read them through the original Android app process path (DS_APP_SRC),
+ * then stage their contents into the container's writable rootfs.
+ * The destination is a normal rootfs file, not a bind-mounted inode.
  */
-static int ds_setup_ime_runtime(void) {
+static int ds_stage_ime_binary(const char *name, int required) {
+    char source[PATH_MAX];
+    char destination[PATH_MAX];
+    char temporary[PATH_MAX];
+
+    int n = snprintf(source, sizeof(source),
+                     "%s/wayland/runtime/ime/%s",
+                     DS_APP_SRC, name);
+
+    if (n < 0 || (size_t)n >= sizeof(source)) {
+        ds_warn("[Wayland][IME] source path too long: %s", name);
+        return -1;
+    }
+
+    n = snprintf(destination, sizeof(destination),
+                 "usr/bin/%s", name);
+
+    if (n < 0 || (size_t)n >= sizeof(destination)) {
+        ds_warn("[Wayland][IME] destination path too long: %s", name);
+        return -1;
+    }
+
+    n = snprintf(temporary, sizeof(temporary),
+                 "usr/bin/.%s.tmp.%ld", name, (long)getpid());
+
+    if (n < 0 || (size_t)n >= sizeof(temporary)) {
+        ds_warn("[Wayland][IME] temporary path too long: %s", name);
+        return -1;
+    }
+
+    int input = open(source, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+
+    if (input < 0) {
+        if (!required && errno == ENOENT) {
+            ds_log("[Wayland][IME] optional binary not installed: %s",
+                   source);
+            return 0;
+        }
+
+        ds_warn("[Wayland][IME] cannot open APK binary %s: %s",
+                source, strerror(errno));
+        return -1;
+    }
+
     struct stat source_st;
 
-    if (stat(DS_IME_RUNTIME_SOURCE, &source_st) < 0 ||
-        !S_ISDIR(source_st.st_mode)) {
-        ds_warn("[Wayland][IME] runtime directory unavailable: %s",
-                DS_IME_RUNTIME_SOURCE);
+    if (fstat(input, &source_st) < 0 ||
+        !S_ISREG(source_st.st_mode) ||
+        !(source_st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH))) {
+        ds_warn("[Wayland][IME] invalid or non-executable source: %s",
+                source);
+        close(input);
         return -1;
     }
 
-    const char *binaries[] = {
-        DS_IME_BRIDGE_NAME,
-    };
-
-    for (size_t i = 0; i < sizeof(binaries) / sizeof(binaries[0]); i++) {
-        char binary_path[PATH_MAX];
-
-        int length = snprintf(
-            binary_path,
-            sizeof(binary_path),
-            "%s/%s",
-            DS_IME_RUNTIME_SOURCE,
-            binaries[i]
-        );
-
-        if (length < 0 || (size_t)length >= sizeof(binary_path)) {
-            ds_warn("[Wayland][IME] executable path exceeds PATH_MAX");
-            return -1;
-        }
-
-        struct stat binary_st;
-
-        if (stat(binary_path, &binary_st) < 0 ||
-            !S_ISREG(binary_st.st_mode)) {
-            ds_warn("[Wayland][IME] executable unavailable: %s",
-                    binary_path);
-            return -1;
-        }
-
-        if (!(binary_st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH))) {
-            ds_warn("[Wayland][IME] executable permission missing: %s",
-                    binary_path);
-            return -1;
-        }
-
-        ds_log("[Wayland][IME] executable verified: %s mode=%04o",
-               binaries[i], binary_st.st_mode & 07777);
-    }
-
-    /*
-     * Remove a previous mount before exposing the current runtime.
-     * This avoids mount stacking during repeated container setup.
-     */
-    ds_unmount_ime_runtime();
-
-    if (mkdir_p(DS_IME_RUNTIME_TARGET, 0777) < 0) {
-        ds_warn("[Wayland][IME] cannot create mountpoint: %s",
+    if (mkdir_p("usr/bin", 0755) < 0) {
+        ds_warn("[Wayland][IME] cannot create usr/bin: %s",
                 strerror(errno));
+        close(input);
         return -1;
     }
 
-    if (mount(DS_IME_RUNTIME_SOURCE,
-              DS_IME_RUNTIME_TARGET,
-              NULL,
-              MS_BIND,
-              NULL) < 0) {
-        ds_warn("[Wayland][IME] runtime bind failed: %s -> %s: %s",
-                DS_IME_RUNTIME_SOURCE,
-                DS_IME_RUNTIME_TARGET,
-                strerror(errno));
+    int output = open(temporary,
+                      O_WRONLY | O_CREAT | O_TRUNC |
+                      O_CLOEXEC | O_NOFOLLOW,
+                      0755);
+
+    if (output < 0) {
+        ds_warn("[Wayland][IME] cannot create staging file %s: %s",
+                temporary, strerror(errno));
+        close(input);
         return -1;
     }
 
-    struct stat mounted_st;
+    char buffer[16384];
+    int failed = 0;
 
-    if (stat(DS_IME_RUNTIME_TARGET, &mounted_st) < 0 ||
-        !S_ISDIR(mounted_st.st_mode)) {
-        ds_warn("[Wayland][IME] mounted runtime verification failed");
-        umount2(DS_IME_RUNTIME_TARGET, MNT_DETACH);
+    for (;;) {
+        ssize_t bytes = read(input, buffer, sizeof(buffer));
+
+        if (bytes == 0)
+            break;
+
+        if (bytes < 0) {
+            if (errno == EINTR)
+                continue;
+
+            ds_warn("[Wayland][IME] source read failed for %s: %s",
+                    name, strerror(errno));
+            failed = 1;
+            break;
+        }
+
+        ssize_t offset = 0;
+
+        while (offset < bytes) {
+            ssize_t written = write(output,
+                                    buffer + offset,
+                                    (size_t)(bytes - offset));
+
+            if (written < 0 && errno == EINTR)
+                continue;
+
+            if (written <= 0) {
+                ds_warn("[Wayland][IME] staging write failed for %s: %s",
+                        name, strerror(errno));
+                failed = 1;
+                break;
+            }
+
+            offset += written;
+        }
+
+        if (failed)
+            break;
+    }
+
+    if (!failed && fchmod(output, 0755) < 0) {
+        ds_warn("[Wayland][IME] chmod failed for %s: %s",
+                name, strerror(errno));
+        failed = 1;
+    }
+
+    if (!failed && fsync(output) < 0) {
+        ds_warn("[Wayland][IME] fsync failed for %s: %s",
+                name, strerror(errno));
+        failed = 1;
+    }
+
+    if (close(output) < 0)
+        failed = 1;
+
+    close(input);
+
+    if (failed) {
+        unlink(temporary);
         return -1;
     }
 
-    /*
-     * Verify that the bind mount exposes both executables.
-     */
-    for (size_t i = 0; i < sizeof(binaries) / sizeof(binaries[0]); i++) {
-        char guest_path[PATH_MAX];
-
-        int length = snprintf(
-            guest_path,
-            sizeof(guest_path),
-            "%s/%s",
-            DS_IME_RUNTIME_TARGET,
-            binaries[i]
-        );
-
-        if (length < 0 || (size_t)length >= sizeof(guest_path)) {
-            umount2(DS_IME_RUNTIME_TARGET, MNT_DETACH);
-            return -1;
-        }
-
-        struct stat guest_st;
-
-        if (stat(guest_path, &guest_st) < 0 ||
-            !S_ISREG(guest_st.st_mode)) {
-            ds_warn("[Wayland][IME] guest executable verification failed: %s",
-                    guest_path);
-            umount2(DS_IME_RUNTIME_TARGET, MNT_DETACH);
-            return -1;
-        }
+    if (rename(temporary, destination) < 0) {
+        ds_warn("[Wayland][IME] cannot install %s: %s",
+                destination, strerror(errno));
+        unlink(temporary);
+        return -1;
     }
 
-    ds_log("[Wayland][IME] runtime exposed: %s -> /%s",
-           DS_IME_RUNTIME_SOURCE,
-           DS_IME_RUNTIME_TARGET);
+    struct stat installed_st;
 
-    ds_log("[Wayland][IME] bridge: /run/wayland/ime/%s",
-           DS_IME_BRIDGE_NAME);
-
-    ds_log("[Wayland][IME] socket: /run/wayland/ime/trierarch-ime.sock");
-    ds_log("[Wayland][IME] clipboard: /run/wayland/ime/trierarch-clipboard.sock");
-    ds_log("[Wayland][IME] state: /run/wayland/ime/trierarch-ime-state");
-
-    /*
-     * CONTEXT NOTE:
-     * DMA-BUF reporter shares the IME runtime directory.
-     * The IME directory bind mount already exposes this executable;
-     * do not create a second runtime mount for it.
-     *
-     * Reporter availability is optional. Its process lifecycle and
-     * device-report protocol belong to the host integration.
-     */
-    char reporter_path[PATH_MAX];
-
-    int reporter_length = snprintf(
-        reporter_path,
-        sizeof(reporter_path),
-        "%s/%s",
-        DS_IME_RUNTIME_TARGET,
-        DS_DMABUF_REPORT_NAME
-    );
-
-    if (reporter_length >= 0 &&
-        (size_t)reporter_length < sizeof(reporter_path)) {
-        struct stat reporter_st;
-
-        if (stat(reporter_path, &reporter_st) == 0 &&
-            S_ISREG(reporter_st.st_mode) &&
-            (reporter_st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH))) {
-            ds_log("[Wayland][DMA-BUF] reporter available: %s",
-                   reporter_path);
-        } else {
-            ds_warn("[Wayland][DMA-BUF] reporter unavailable or not executable: %s",
-                    reporter_path);
-        }
-     } else {
-         ds_warn("[Wayland][DMA-BUF] reporter path exceeds PATH_MAX");
+    if (stat(destination, &installed_st) < 0 ||
+        !S_ISREG(installed_st.st_mode) ||
+        !(installed_st.st_mode & S_IXUSR)) {
+        ds_warn("[Wayland][IME] staged binary verification failed: %s",
+                destination);
+        unlink(destination);
+        return -1;
     }
+
+    ds_log("[Wayland][IME] APK binary staged: %s -> /%s size=%lld mode=%04o",
+           source,
+           destination,
+           (long long)installed_st.st_size,
+           installed_st.st_mode & 07777);
 
     return 0;
 }
+/*
+ * CONTEXT NOTE:
+ * IME executables are staged into the container rootfs.
+ *
+ * Do not bind-mount DS_IME_RUNTIME_SOURCE:
+ * Android app-data ext4 returns ENOKEY when container processes
+ * attempt to read or execute files through that bind mount.
+ *
+ * Runtime sockets, state and logs belong to /run/wayland/ime,
+ * which must reside on the container's writable runtime filesystem.
+ */
+static int ds_setup_ime_runtime(void) {
+    if (ds_stage_ime_binary(DS_IME_BRIDGE_NAME, 1) < 0) {
+        ds_warn("[Wayland][IME] required bridge staging failed");
+        return -1;
+    }
 
+    /*
+     * CONTEXT NOTE:
+     * The DMA-BUF reporter is optional, preserving the previous
+     * behavior when its APK payload is unavailable.
+     */
+    if (ds_stage_ime_binary(DS_DMABUF_REPORT_NAME, 0) < 0) {
+        ds_warn("[Wayland][DMA-BUF] reporter staging failed");
+    }
+
+    /*
+     * Prepare the runtime directory for the bridge socket and state.
+     * This is a directory only; no Android app-data files are mounted.
+     */
+    if (mkdir_p("run/wayland/ime", 0777) < 0) {
+        ds_warn("[Wayland][IME] cannot create runtime directory: %s",
+                strerror(errno));
+        return -1;
+    }
+
+    if (chmod("run/wayland/ime", 0777) < 0) {
+        ds_warn("[Wayland][IME] runtime directory chmod failed: %s",
+                strerror(errno));
+        return -1;
+    }
+
+    ds_log("[Wayland][IME] runtime directory prepared: /run/wayland/ime");
+
+    ds_log("[Wayland][IME] bridge installed: /usr/bin/%s",
+           DS_IME_BRIDGE_NAME);
+
+    ds_log("[Wayland][IME] reporter installed: /usr/bin/%s",
+           DS_DMABUF_REPORT_NAME);
+
+    ds_log("[Wayland][IME] socket path: /run/wayland/ime/trierarch-ime.sock");
+
+    return 0;
+}
 /*
  * CONTEXT NOTE:
  * dmabuf-feedback.sock is an IPC socket created by the Android-side
@@ -535,7 +574,7 @@ int ds_start_dmabuf_device_report(void) {
     }
 
     const char *reporter =
-        "/run/wayland/ime/" DS_DMABUF_REPORT_NAME;
+        "/usr/bin/" DS_DMABUF_REPORT_NAME;
     const char *socket =
         "/run/wayland/dmabuf-feedback.sock";
 
