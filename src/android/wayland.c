@@ -578,14 +578,44 @@ int ds_start_dmabuf_device_report(void) {
     }
 
     if (pid == 0) {
+        /*
+         * CONTEXT NOTE:
+         * execv() requires mutable char * entries in argv.
+         * Copy const paths into local writable arrays instead of
+         * discarding their const qualifiers with pointer casts.
+         */
+        char reporter_arg[PATH_MAX];
+        char socket_arg[PATH_MAX];
+
+        int reporter_len = snprintf(
+            reporter_arg,
+            sizeof(reporter_arg),
+            "%s",
+            reporter
+        );
+
+        int socket_len = snprintf(
+            socket_arg,
+            sizeof(socket_arg),
+            "%s",
+            socket
+        );
+
+        if (reporter_len < 0 ||
+            (size_t)reporter_len >= sizeof(reporter_arg) ||
+            socket_len < 0 ||
+            (size_t)socket_len >= sizeof(socket_arg)) {
+            _exit(126);
+        }
+
         char *const argv[] = {
-            (char *)reporter,
+            reporter_arg,
             "--socket",
-            (char *)socket,
+            socket_arg,
             NULL
         };
 
-        execv(reporter, argv);
+        execv(reporter_arg, argv);
         _exit(127);
     }
 
