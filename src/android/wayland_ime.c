@@ -378,6 +378,18 @@ done:
 
 int ds_setup_wayland_ime(void)
 {
+    /*
+     * CONTEXT NOTE:
+     * Trierarch IME integration currently supports SHM only.
+     * DMA-BUF uses the direct Trierarch Wayland socket and must
+     * not install KWin input-method configuration or systemd units.
+     */
+    const char *buffer_mode = getenv("TRIERARCH_BUFFER");
+
+    if (!buffer_mode || strcmp(buffer_mode, "shm") != 0) {
+        return 0;
+    }
+
     char kwin_unit[4096];
     char plasma_target[4096];
 
