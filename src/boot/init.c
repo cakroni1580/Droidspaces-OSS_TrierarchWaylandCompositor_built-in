@@ -750,6 +750,18 @@ int internal_boot(struct ds_config *cfg) {
     ds_setup_parked_sockets(cfg);
   }
 
+  if (is_android() &&
+      cfg->wayland &&
+      !cfg->x11 &&
+      !cfg->anland &&
+      strcmp(cfg->compositor, "trierarch") == 0) {
+
+      if (ds_start_dmabuf_device_report() < 0) {
+          ds_warn("[Wayland][DMA-BUF] device report failed; "
+                  "continuing container boot without confirmed feedback");
+      }
+  }
+
   /* 22. Set container identity for systemd/openrc */
   write_file(DS_SYSTEMD_CONTAINER_MARKER, "droidspaces");
 
