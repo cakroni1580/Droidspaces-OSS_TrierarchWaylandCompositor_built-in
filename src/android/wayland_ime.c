@@ -22,13 +22,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-/* ============================================================
- * Context: KWin IME integration paths.
- *
- * Relative paths refer to the container rootfs.
- * Absolute paths embedded in configuration refer to the
- * runtime filesystem after pivot_root().
- * ============================================================ */
 
 #define IME_DESKTOP_PATH \
     "usr/share/applications/trierarch-wayland-ime.desktop"
@@ -54,12 +47,105 @@
 #define IME_DESKTOP_ENTRY \
     "/usr/share/applications/trierarch-wayland-ime.desktop"
 
-/* ============================================================
- * Context: desktop entry used by KWin to launch the provider.
+
+#define IME_KWIN_WRAPPER "usr/bin/kwin_wayland_wrapper"
+#define IME_KWIN_BINARY  "usr/bin/kwin_wayland"
+
+#define IME_USER_WANTS \
+    "root/.config/systemd/user/default.target.wants"
+
+static const char *const ime_user_unit_dirs[] = {
+    "usr/lib/systemd/user",
+    "usr/share/systemd/user",
+    "lib/systemd/user",
+};
+
+static int ime_find_user_unit(const char *name,
+                              char *absolute_path,
+                              size_t path_size)
+{
+    for (size_t i = 0;
+         i < sizeof(ime_user_unit_dirs) / sizeof(ime_user_unit_dirs[0]);
+         ++i) {
+        char candidate[4096];
+
+        int n = snprintf(candidate, sizeof(candidate),
+                         "%s/%s", ime_user_unit_dirs[i], name);
+
+        if (n < 0 || (size_t)n >= sizeof(candidate))
+            continue;
+
+        if (access(candidate, F_OK) == 0) {
+            n = snprintf(absolute_path, path_size, "/%s", candidate);
+
+            if (n < 0 || (size_t)n >= path_size) {
+                errno = ENAMETOOLONG;
+                return -1;
+            }
+
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+/*
+ * Ensure systemd user default.target pulls in Plasma Wayland.
  *
- * KWin must launch this process itself so that the input method
- * receives its authorized WAYLAND_SOCKET.
- * ============================================================ */
+ * Equivalent to:
+ * systemctl --user add-wants default.target \
+ *     plasma-workspace-wayland.target
+ *
+ * This is done directly in the fresh rootfs before boot.
+ */
+static int ime_enable_plasma_target(const char *target_path)
+{
+    char link_path[4096];
+    char existing_target[4096];
+
+    int n = snprintf(link_path, sizeof(link_path),
+                     "%s/plasma-workspace-wayland.target",
+                     IME_USER_WANTS);
+
+    if (n < 0 || (size_t)n >= sizeof(link_path)) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+
+    if (ime_mkdir_p(IME_USER_WANTS) < 0)
+        return -1;
+
+    struct stat st;
+
+    if (lstat(link_path, &st) == 0) {
+        if (!S_ISLNK(st.st_mode)) {
+            errno = EEXIST;
+            return -1;
+        }
+
+        ssize_t len = readlink(link_path, existing_target,
+                               sizeof(existing_target) - 1);
+
+        if (len < 0)
+            return -1;
+
+        existing_target[len] = '\0';
+
+        if (strcmp(existing_target, target_path) == 0)
+            return 0;
+
+        if (unlink(link_path) < 0)
+            return -1;
+    } else if (errno != ENOENT) {
+        return -1;
+    }
+
+    if (symlink(target_path, link_path) < 0)
+        return -1;
+
+    return 0;
+}
 
 static const char ime_desktop_content[] =
     "[Desktop Entry]\n"
@@ -74,15 +160,6 @@ static const char ime_desktop_content[] =
     "StartupNotify=false\n"
     "X-KDE-Wayland-VirtualKeyboard=true\n";
 
-/* ============================================================
- * Context: standard Plasma user service.
- *
- * KWin connects upstream to Trierarch and exposes wayland-0
- * for applications running inside the Plasma session.
- *
- * Reset ExecStart before replacing the original command.
- * ============================================================ */
-
 static const char ime_kwin_dropin[] =
     "[Service]\n"
     "Environment=WAYLAND_DISPLAY=wayland-0\n"
@@ -90,10 +167,6 @@ static const char ime_kwin_dropin[] =
     "ExecStart=/usr/bin/kwin_wayland_wrapper "
         "--wayland-display /run/wayland/wayland-trierarch "
         "--socket wayland-0 --xwayland\n";
-
-/* ============================================================
- * Context: create parent directories inside the rootfs.
- * ============================================================ */
 
 static int ime_mkdir_p(const char *path)
 {
@@ -123,13 +196,6 @@ static int ime_mkdir_p(const char *path)
 
     return 0;
 }
-
-/* ============================================================
- * Context: atomic file replacement.
- *
- * Write into a temporary file in the same directory, then
- * rename it. Existing configuration is not truncated in place.
- * ============================================================ */
 
 static int ime_write_atomic(const char *path,
                             const char *content,
@@ -195,12 +261,6 @@ fail:
     return -1;
 }
 
-/* ============================================================
- * Context: identify only the IME keys in [Wayland].
- *
- * Other KWin settings must remain untouched.
- * ============================================================ */
-
 static int ime_is_key(const char *line)
 {
     while (*line == ' ' || *line == '\t')
@@ -211,14 +271,6 @@ static int ime_is_key(const char *line)
            strncmp(line, "VirtualKeyboardEnabled=", 23) == 0 ||
            strncmp(line, "VirtualKeyboardEnabled[", 23) == 0;
 }
-
-/* ============================================================
- * Context: update KWin configuration.
- *
- * Preserve unrelated sections and keys.
- * Remove previous IME settings and insert the desired values
- * inside the existing [Wayland] section.
- * ============================================================ */
 
 static int ime_update_kwin_config(const char *path)
 {
@@ -323,16 +375,46 @@ done:
     return ret;
 }
 
-/* ============================================================
- * Public entry point.
- *
- * Call before pivot_root().
- * Binary staging remains handled by the existing
- * ds_setup_ime_runtime() in wayland.c.
- * ============================================================ */
-
 int ds_setup_wayland_ime(void)
 {
+    char kwin_unit[4096];
+    char plasma_target[4096];
+
+    if (access(IME_KWIN_WRAPPER, X_OK) < 0 ||
+        access(IME_KWIN_BINARY, X_OK) < 0) {
+
+        ds_warn("[Wayland][IME] KWin is not installed; "
+                "skipping KWin IME integration");
+
+        return 0;
+    }
+
+    int unit_found = ime_find_user_unit(
+            "plasma-kwin_wayland.service",
+            kwin_unit,
+            sizeof(kwin_unit));
+
+    if (unit_found <= 0) {
+        ds_warn("[Wayland][IME] "
+                "plasma-kwin_wayland.service not found; "
+                "skipping KWin IME integration");
+
+        return 0;
+    }
+
+    int target_found = ime_find_user_unit(
+            "plasma-workspace-wayland.target",
+            plasma_target,
+            sizeof(plasma_target));
+
+    if (target_found <= 0) {
+        ds_warn("[Wayland][IME] "
+                "plasma-workspace-wayland.target not found; "
+                "KWin IME integration skipped");
+
+        return 0;
+    }
+
     if (ime_mkdir_p(IME_RUNTIME_DIR) < 0)
         goto fail;
 
@@ -369,7 +451,15 @@ int ds_setup_wayland_ime(void)
     if (ime_update_kwin_config(IME_ROOT_CONFIG) < 0)
         goto fail;
 
-    ds_log("[Wayland][IME] KWin integration installed");
+
+    if (ime_enable_plasma_target(plasma_target) < 0)
+        goto fail;
+
+    ds_log("[Wayland][IME] KWin detected");
+    ds_log("[Wayland][IME] KWin service: %s", kwin_unit);
+    ds_log("[Wayland][IME] Plasma target enabled: %s",
+           plasma_target);
+    ds_log("[Wayland][IME] KWin IME integration installed");
 
     return 0;
 
