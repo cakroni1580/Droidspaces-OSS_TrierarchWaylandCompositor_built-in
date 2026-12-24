@@ -285,20 +285,21 @@ static int ds_setup_virgl_runtime(void) {
 
     return 0;
 }
-
 /*
  * CONTEXT NOTE:
- * APK-extracted executables must never be executed from the Android
- * app-data bind mount inside the container.
+ * APK executables must not be executed through the Android app-data
+ * bind mount because container processes can encounter ENOKEY.
  *
- * Read them through the original Android app process path (DS_APP_SRC),
- * then stage their contents into the container's writable rootfs.
- * The destination is a normal rootfs file, not a bind-mounted inode.
+ * The IME bridge is staged into /run/wayland/ime/bin because it is
+ * SHM-only runtime state. The DMA-BUF reporter remains in /usr/bin.
  */
 static int ds_stage_ime_binary(const char *name, int required) {
     char source[PATH_MAX];
     char destination[PATH_MAX];
     char temporary[PATH_MAX];
+    char destination_dir[PATH_MAX];
+
+    int runtime_ime = strcmp(name, DS_IME_BRIDGE_NAME) == 0;
 
     int n = snprintf(source, sizeof(source),
                      "%s/wayland/runtime/ime/%s",
@@ -310,15 +311,28 @@ static int ds_stage_ime_binary(const char *name, int required) {
     }
 
     n = snprintf(destination, sizeof(destination),
-                 "usr/bin/%s", name);
+                 runtime_ime
+                     ? "run/wayland/ime/bin/%s"
+                     : "usr/bin/%s",
+                 name);
 
     if (n < 0 || (size_t)n >= sizeof(destination)) {
         ds_warn("[Wayland][IME] destination path too long: %s", name);
         return -1;
     }
 
+    n = snprintf(destination_dir, sizeof(destination_dir),
+                 "%s",
+                 runtime_ime ? "run/wayland/ime/bin" : "usr/bin");
+
+    if (n < 0 || (size_t)n >= sizeof(destination_dir)) {
+        ds_warn("[Wayland][IME] destination directory path too long");
+        return -1;
+    }
+
     n = snprintf(temporary, sizeof(temporary),
-                 "usr/bin/.%s.tmp.%ld", name, (long)getpid());
+                 "%s/.%s.tmp.%ld",
+                 destination_dir, name, (long)getpid());
 
     if (n < 0 || (size_t)n >= sizeof(temporary)) {
         ds_warn("[Wayland][IME] temporary path too long: %s", name);
@@ -350,9 +364,9 @@ static int ds_stage_ime_binary(const char *name, int required) {
         return -1;
     }
 
-    if (mkdir_p("usr/bin", 0755) < 0) {
-        ds_warn("[Wayland][IME] cannot create usr/bin: %s",
-                strerror(errno));
+    if (mkdir_p(destination_dir, 0755) < 0) {
+        ds_warn("[Wayland][IME] cannot create staging directory %s: %s",
+                destination_dir, strerror(errno));
         close(input);
         return -1;
     }
@@ -452,7 +466,7 @@ static int ds_stage_ime_binary(const char *name, int required) {
         return -1;
     }
 
-    ds_log("[Wayland][IME] APK binary staged: %s -> /%s size=%lld mode=%04o",
+    ds_log("[Wayland][IME] binary staged: %s -> /%s size=%lld mode=%04o",
            source,
            destination,
            (long long)installed_st.st_size,
