@@ -975,7 +975,6 @@ int ds_setup_wayland_socket(void) {
   setenv("QT_QPA_PLATFORM", "wayland", 1);
   setenv("XDG_SESSION_TYPE", "wayland", 1);
   setenv("WAYLAND_DISPLAY", "/run/wayland/wayland-trierarch", 1);
-  setenv("KWIN_COMPOSE", "Q", 1);
   setenv("KWIN_OPENGL_INTERFACE", "egl", 1);
   setenv("WLR_BACKENDS", "wayland", 1);
   /*
