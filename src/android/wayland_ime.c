@@ -369,7 +369,7 @@ int ds_setup_wayland_ime(void)
     if (ime_update_kwin_config(IME_ROOT_CONFIG) < 0)
         goto fail;
 
-    ds_info("[Wayland][IME] KWin integration installed");
+    ds_log("[Wayland][IME] KWin integration installed");
 
     return 0;
 
