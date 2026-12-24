@@ -514,6 +514,112 @@ static int ds_setup_dmabuf_feedback_socket(void) {
     return 0;
 }
 /*
+ * CONTEXT NOTE:
+ * Called from internal_boot() after pivot_root() and after
+ * setup_hardware_access(), but before ds_env_boot_setup().
+ *
+ * TRIERARCH_BUFFER is read from the renderer environment loaded
+ * by ds_setup_wayland_socket() before pivot_root().
+ *
+ * The reporter is a one-shot guest process. Wait for completion
+ * so the device report reaches the host before guest init starts.
+ */
+int ds_start_dmabuf_device_report(void) {
+    const char *buffer_mode = getenv("TRIERARCH_BUFFER");
+
+    if (!buffer_mode || strcmp(buffer_mode, "dmabuf") != 0) {
+        ds_log("[Wayland][DMA-BUF] reporter skipped: TRIERARCH_BUFFER=%s",
+               buffer_mode ? buffer_mode : "(unset)");
+        return 0;
+    }
+
+    const char *reporter =
+        "/run/wayland/ime/" DS_DMABUF_REPORT_NAME;
+    const char *socket =
+        "/run/wayland/dmabuf-feedback.sock";
+
+    struct stat st;
+
+    if (stat(reporter, &st) < 0) {
+        ds_warn("[Wayland][DMA-BUF] reporter stat failed: %s: %s",
+                reporter, strerror(errno));
+        return -1;
+    }
+
+    if (!S_ISREG(st.st_mode) ||
+        !(st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH))) {
+        ds_warn("[Wayland][DMA-BUF] reporter is not an executable regular file: %s",
+                reporter);
+        return -1;
+    }
+
+    if (stat(socket, &st) < 0) {
+        ds_warn("[Wayland][DMA-BUF] feedback socket stat failed: %s: %s",
+                socket, strerror(errno));
+        return -1;
+    }
+
+    if (!S_ISSOCK(st.st_mode)) {
+        ds_warn("[Wayland][DMA-BUF] feedback endpoint is not a Unix socket: %s",
+                socket);
+        return -1;
+    }
+
+    ds_log("[Wayland][DMA-BUF] executing device reporter: %s",
+           reporter);
+
+    pid_t pid = fork();
+
+    if (pid < 0) {
+        ds_warn("[Wayland][DMA-BUF] reporter fork failed: %s",
+                strerror(errno));
+        return -1;
+    }
+
+    if (pid == 0) {
+        char *const argv[] = {
+            (char *)reporter,
+            "--socket",
+            (char *)socket,
+            NULL
+        };
+
+        execv(reporter, argv);
+        _exit(127);
+    }
+
+    int status;
+    pid_t waited;
+
+    do {
+        waited = waitpid(pid, &status, 0);
+    } while (waited < 0 && errno == EINTR);
+
+    if (waited < 0) {
+        ds_warn("[Wayland][DMA-BUF] waitpid failed: %s",
+                strerror(errno));
+        return -1;
+    }
+
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        if (WIFEXITED(status)) {
+            ds_warn("[Wayland][DMA-BUF] reporter exited with status %d",
+                    WEXITSTATUS(status));
+        } else if (WIFSIGNALED(status)) {
+            ds_warn("[Wayland][DMA-BUF] reporter terminated by signal %d",
+                    WTERMSIG(status));
+        } else {
+            ds_warn("[Wayland][DMA-BUF] reporter ended abnormally");
+        }
+
+        return -1;
+    }
+
+    ds_log("[Wayland][DMA-BUF] device report completed successfully");
+
+    return 0;
+}
+/*
  * Decode XML entities produced by Android SharedPreferences.
  * In particular, &#10; becomes a real newline.
  */
