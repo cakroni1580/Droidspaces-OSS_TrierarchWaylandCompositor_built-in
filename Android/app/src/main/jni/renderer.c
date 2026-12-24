@@ -438,7 +438,12 @@ struct renderer_context *trierarch_renderer_create(ANativeWindow *window,
         if (vulkan_renderer) {
             vulkan_renderer->window = window;
             vulkan_renderer->server = server;
+            LOGI("[VK-INIT] window=%p configured=%d",
+                    (void *)window,
+                    trierarch_vulkan_presenter_configured());
             vulkan_renderer->vulkan = trierarch_vulkan_presenter_create(window);
+            LOGI("[VK-INIT] presenter=%p",
+                    vulkan_renderer->vulkan);
             if (vulkan_renderer->vulkan) {
                 vulkan_renderer->valid = true;
                 server->renderer = vulkan_renderer;
