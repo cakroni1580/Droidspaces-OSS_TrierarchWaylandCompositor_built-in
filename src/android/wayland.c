@@ -472,46 +472,46 @@ static int ds_stage_ime_binary(const char *name, int required) {
  * which must reside on the container's writable runtime filesystem.
  */
 static int ds_setup_ime_runtime(void) {
-    if (ds_stage_ime_binary(DS_IME_BRIDGE_NAME, 1) < 0) {
-        ds_warn("[Wayland][IME] required bridge staging failed");
-        return -1;
+    const char *buffer_mode = getenv("TRIERARCH_BUFFER");
+    int use_shm = buffer_mode &&
+                  strcmp(buffer_mode, "shm") == 0;
+
+    /*
+     * CONTEXT NOTE:
+     * The IME bridge is installed only for SHM.
+     * DMA-BUF must not stage or activate the IME bridge.
+     */
+    if (use_shm) {
+        if (ds_stage_ime_binary(DS_IME_BRIDGE_NAME, 1) < 0) {
+            ds_warn("[Wayland][IME] bridge staging failed");
+            return -1;
+        }
+
+        if (mkdir_p("run/wayland/ime", 0777) < 0) {
+            ds_warn("[Wayland][IME] runtime directory creation failed");
+            return -1;
+        }
+
+        if (chmod("run/wayland/ime", 0777) < 0) {
+            ds_warn("[Wayland][IME] runtime directory chmod failed");
+            return -1;
+        }
+
+        ds_log("[Wayland][IME] SHM bridge installed");
+        return 0;
     }
 
     /*
      * CONTEXT NOTE:
-     * The DMA-BUF reporter is optional, preserving the previous
-     * behavior when its APK payload is unavailable.
+     * DMA-BUF mode stages only the optional device reporter.
+     * No IME executable or IME runtime directory is required.
      */
     if (ds_stage_ime_binary(DS_DMABUF_REPORT_NAME, 0) < 0) {
         ds_warn("[Wayland][DMA-BUF] reporter staging failed");
-    }
-
-    /*
-     * Prepare the runtime directory for the bridge socket and state.
-     * This is a directory only; no Android app-data files are mounted.
-     */
-    if (mkdir_p("run/wayland/ime", 0777) < 0) {
-        ds_warn("[Wayland][IME] cannot create runtime directory: %s",
-                strerror(errno));
         return -1;
     }
 
-    if (chmod("run/wayland/ime", 0777) < 0) {
-        ds_warn("[Wayland][IME] runtime directory chmod failed: %s",
-                strerror(errno));
-        return -1;
-    }
-
-    ds_log("[Wayland][IME] runtime directory prepared: /run/wayland/ime");
-
-    ds_log("[Wayland][IME] bridge installed: /usr/bin/%s",
-           DS_IME_BRIDGE_NAME);
-
-    ds_log("[Wayland][IME] reporter installed: /usr/bin/%s",
-           DS_DMABUF_REPORT_NAME);
-
-    ds_log("[Wayland][IME] socket path: /run/wayland/ime/trierarch-ime.sock");
-
+    ds_log("[Wayland][DMA-BUF] reporter staged");
     return 0;
 }
 /*
@@ -567,9 +567,12 @@ static int ds_setup_dmabuf_feedback_socket(void) {
 int ds_start_dmabuf_device_report(void) {
     const char *buffer_mode = getenv("TRIERARCH_BUFFER");
 
-    if (!buffer_mode || strcmp(buffer_mode, "dmabuf") != 0) {
-        ds_log("[Wayland][DMA-BUF] reporter skipped: TRIERARCH_BUFFER=%s",
-               buffer_mode ? buffer_mode : "(unset)");
+    /*
+     * CONTEXT NOTE:
+     * SHM does not require DMA-BUF device reporting.
+     * Missing or non-SHM mode uses the DMA-BUF default.
+     */
+    if (buffer_mode && strcmp(buffer_mode, "shm") == 0) {
         return 0;
     }
 
@@ -1005,22 +1008,42 @@ int ds_setup_wayland_socket(void) {
     }
   }
 
-  /*
-   * Context:
-   * Keep the existing Wayland defaults intact.
-   * Renderer preferences selectively override only the keys
-   * explicitly present in Android SharedPreferences.
-   */
   setenv("QT_QPA_PLATFORM", "wayland", 1);
   setenv("XDG_SESSION_TYPE", "wayland", 1);
-  setenv("WAYLAND_DISPLAY", "wayland-0", 1);
   setenv("KWIN_OPENGL_INTERFACE", "egl", 1);
   setenv("WLR_BACKENDS", "wayland", 1);
+
   /*
-   * Load Android renderer preferences after default environment.
-   * Failure is non-fatal: existing Wayland defaults remain active.
+   * CONTEXT NOTE:
+   * SHM uses nested KWin as the guest compositor.
+   * DMA-BUF currently bypasses nested KWin because its startup
+   * is not operational in this configuration.
+   *
+   * DMA-BUF is the default when TRIERARCH_BUFFER is unavailable.
    */
   ds_load_renderer_environment();
+
+  const char *buffer_mode = getenv("TRIERARCH_BUFFER");
+  int use_shm = buffer_mode &&
+                strcmp(buffer_mode, "shm") == 0;
+
+  if (!buffer_mode || !*buffer_mode) {
+      setenv("TRIERARCH_BUFFER", "dmabuf", 1);
+  }
+
+  /*
+   * SHM:
+   * Applications connect to nested KWin.
+   *
+   * DMA-BUF:
+   * Applications connect directly to Trierarch as fallback/default.
+   */
+  if (use_shm) {
+      setenv("WAYLAND_DISPLAY", "wayland-0", 1);
+  } else {
+      setenv("WAYLAND_DISPLAY",
+             "/run/wayland/wayland-trierarch", 1);
+  }
 
   if (ds_setup_virgl_runtime() < 0) {
       ds_warn("[Wayland][VirGL] host socket runtime setup failed");
@@ -1028,8 +1051,10 @@ int ds_setup_wayland_socket(void) {
   }
 
   if (ds_setup_ime_runtime() < 0) {
-      ds_warn("[Wayland][IME] runtime unavailable; IME integration skipped");
-  } else {
+      ds_warn("[Wayland] runtime component setup failed");
+  }
+
+  if (use_shm) {
       if (ds_setup_wayland_ime() < 0) {
           ds_warn("[Wayland][IME] KWin integration failed");
       }
