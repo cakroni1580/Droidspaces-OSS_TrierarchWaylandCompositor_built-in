@@ -140,7 +140,7 @@ void ds_env_save(const char *path, struct ds_config *cfg) {
     } else {
 
       /* Trierarch: preserve the existing Wayland configuration. */
-      fprintf(f, "export WAYLAND_DISPLAY='/run/wayland/wayland-trierarch'\n");
+      fprintf(f, "export WAYLAND_DISPLAY='wayland-0'\n");
       fprintf(f, "export QT_QPA_PLATFORM='wayland'\n");
       fprintf(f, "export XDG_SESSION_TYPE='wayland'\n");
       fprintf(f, "export KWIN_OPENGL_INTERFACE='egl'\n");
