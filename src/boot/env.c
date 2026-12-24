@@ -134,7 +134,6 @@ void ds_env_save(const char *path, struct ds_config *cfg) {
 
       fprintf(f, "export QT_QPA_PLATFORM='wayland'\n");
       fprintf(f, "export XDG_SESSION_TYPE='wayland'\n");
-      fprintf(f, "export KWIN_COMPOSE='Q'\n");
       fprintf(f, "export KWIN_OPENGL_INTERFACE='egl'\n");
       fprintf(f, "export WLR_BACKENDS='wayland'\n");
 
@@ -144,7 +143,6 @@ void ds_env_save(const char *path, struct ds_config *cfg) {
       fprintf(f, "export WAYLAND_DISPLAY='/run/wayland/wayland-trierarch'\n");
       fprintf(f, "export QT_QPA_PLATFORM='wayland'\n");
       fprintf(f, "export XDG_SESSION_TYPE='wayland'\n");
-      fprintf(f, "export KWIN_COMPOSE='Q'\n");
       fprintf(f, "export KWIN_OPENGL_INTERFACE='egl'\n");
       fprintf(f, "export WLR_BACKENDS='wayland'\n");
     }
