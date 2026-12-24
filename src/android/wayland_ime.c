@@ -54,6 +54,7 @@
 #define IME_USER_WANTS \
     "root/.config/systemd/user/default.target.wants"
 
+static int ime_mkdir_p(const char *path);
 static const char *const ime_user_unit_dirs[] = {
     "usr/lib/systemd/user",
     "usr/share/systemd/user",
