@@ -65,8 +65,23 @@ void ds_env_boot_setup(struct ds_config *cfg) {
     }
   }
 
+  char trierarch_buffer[32] = {0};
+
+  if (is_android() && cfg->wayland &&
+      !cfg->x11 && !cfg->anland &&
+      strcmp(cfg->compositor, "zygone") != 0) {
+
+    const char *buffer = getenv("TRIERARCH_BUFFER");
+
+    if (buffer && *buffer)
+      safe_strncpy(trierarch_buffer, buffer, sizeof(trierarch_buffer));
+  }
+
   clearenv();
   set_container_defaults(term_buf);
+
+  if (trierarch_buffer[0])
+    setenv("TRIERARCH_BUFFER", trierarch_buffer, 1);
 
   /* Standard Linux LANG default */
   setenv("LANG", "en_US.UTF-8", 0);
@@ -139,8 +154,33 @@ void ds_env_save(const char *path, struct ds_config *cfg) {
 
     } else {
 
-      /* Trierarch: preserve the existing Wayland configuration. */
-      fprintf(f, "export WAYLAND_DISPLAY='wayland-0'\n");
+      /*
+       * CONTEXT NOTE:
+       * Match the socket selection made by wayland.c.
+       *
+       * SHM:
+       *   Applications -> nested KWin -> Trierarch.
+       *
+       * DMA-BUF:
+       *   Applications -> Trierarch directly.
+       *
+       * Missing buffer mode follows wayland.c's DMA-BUF default.
+       */
+      const char *buffer = getenv("TRIERARCH_BUFFER");
+
+      if (buffer && strcmp(buffer, "shm") == 0) {
+        fprintf(f, "export WAYLAND_DISPLAY='wayland-0'\n");
+
+        ds_log("[Wayland][ENV] SHM: guest display=wayland-0");
+      } else {
+        fprintf(f,
+                "export WAYLAND_DISPLAY="
+                "'/run/wayland/wayland-trierarch'\n");
+
+        ds_log("[Wayland][ENV] DMA-BUF: guest display="
+               "/run/wayland/wayland-trierarch");
+      }
+
       fprintf(f, "export QT_QPA_PLATFORM='wayland'\n");
       fprintf(f, "export XDG_SESSION_TYPE='wayland'\n");
       fprintf(f, "export KWIN_OPENGL_INTERFACE='egl'\n");
