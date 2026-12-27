@@ -433,21 +433,14 @@ static int ds_setup_ime_runtime(void)
 
         /*
          * CONTEXT NOTE:
-         * Only IME socket/state belongs here.
-         * No executable is copied into /run/wayland/ime/bin.
+         * Do not create IME runtime directories here.
+         *
+         * This function runs before pivot_root(), and systemd
+         * may subsequently mount a new /run filesystem.
+         *
+         * The KWin systemd drop-in creates the directory
+         * through ExecStartPre in the live guest namespace.
          */
-        if (mkdir_p("run/wayland/ime", 0777) < 0) {
-            ds_warn("[Wayland][IME] runtime directory creation failed: %s",
-                    strerror(errno));
-            return -1;
-        }
-
-        if (chmod("run/wayland/ime", 0777) < 0) {
-            ds_warn("[Wayland][IME] runtime directory chmod failed: %s",
-                    strerror(errno));
-            return -1;
-        }
-
         ds_log("[Wayland][IME] SHM bridge linked in /usr/local/bin");
         return 0;
     }
