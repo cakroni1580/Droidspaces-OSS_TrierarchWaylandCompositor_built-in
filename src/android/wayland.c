@@ -949,6 +949,28 @@ static int ds_setup_plasma_menu(void)
 
     return 0;
 }
+static int ds_cleanup_kwin_shm_dropin(void)
+{
+    const char *unit_file =
+        "etc/systemd/user/plasma-kwin_wayland.service.d/"
+        "10-droidspaces-wayland.conf";
+
+    if (unlink(unit_file) == 0) {
+        ds_log("[Wayland][DMA-BUF] removed SHM KWin drop-in: /%s",
+               unit_file);
+        return 0;
+    }
+
+    if (errno == ENOENT) {
+        ds_log("[Wayland][DMA-BUF] SHM KWin drop-in already absent");
+        return 0;
+    }
+
+    ds_warn("[Wayland][DMA-BUF] cannot remove KWin drop-in: /%s: %s",
+            unit_file, strerror(errno));
+
+    return -1;
+}
 
 int ds_setup_wayland_socket(void) {
   const char *runtime_src = DS_APP_SRC;
@@ -1103,12 +1125,22 @@ int ds_setup_wayland_socket(void) {
       if (ds_setup_wayland_ime() < 0) {
           ds_warn("[Wayland][IME] KWin integration failed");
       }
-  }
-    
-  if (ds_setup_dmabuf_feedback_socket() < 0) {
-      ds_warn("[Wayland][DMA-BUF] feedback socket not exposed");
+  } else {
+      if (ds_cleanup_kwin_shm_dropin() < 0) {
+          ds_warn("[Wayland][DMA-BUF] KWin SHM cleanup failed");
+          return -1;
+      }
   }
 
+  /*
+   * CONTEXT NOTE:
+   * DMA-BUF feedback socket is not required in SHM mode.
+   */
+  if (!use_shm) {
+      if (ds_setup_dmabuf_feedback_socket() < 0) {
+          ds_warn("[Wayland][DMA-BUF] feedback socket not exposed");
+      }
+  }
   ds_log("[Wayland] WAYLAND_DISPLAY=%s",
          getenv("WAYLAND_DISPLAY")
              ? getenv("WAYLAND_DISPLAY")
