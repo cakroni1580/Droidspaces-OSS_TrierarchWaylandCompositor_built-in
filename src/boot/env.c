@@ -68,8 +68,7 @@ void ds_env_boot_setup(struct ds_config *cfg) {
   char trierarch_buffer[32] = {0};
 
   if (is_android() && cfg->wayland &&
-      !cfg->x11 && !cfg->anland &&
-      strcmp(cfg->compositor, "zygone") != 0) {
+    !cfg->x11 && !cfg->anland) {
 
     const char *buffer = getenv("TRIERARCH_BUFFER");
 
