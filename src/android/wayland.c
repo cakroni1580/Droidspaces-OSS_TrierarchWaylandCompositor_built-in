@@ -526,11 +526,52 @@ static int ds_load_renderer_environment(void) {
         return -1;
     }
     xml[length] = '\0';
+    const char *buffer_tag = "<string name=\"buffer_mode\">";
+    char *buffer_content = strstr(xml, buffer_tag);
+
+    if (buffer_content) {
+        buffer_content += strlen(buffer_tag);
+
+        char *buffer_end = strstr(buffer_content, "</string>");
+
+        if (buffer_end) {
+            *buffer_end = '\0';
+
+            char *mode = ds_trim(buffer_content);
+
+            if (strcmp(mode, "shm") == 0 ||
+                strcmp(mode, "dmabuf") == 0) {
+                if (setenv("TRIERARCH_BUFFER", mode, 1) < 0) {
+                    ds_warn("[Wayland] cannot apply buffer_mode: %s",
+                            strerror(errno));
+                } else {
+                    ds_log("[Wayland] buffer_mode loaded: %s", mode);
+                }
+            } else {
+                ds_warn("[Wayland] invalid buffer_mode '%s'; "
+                        "using dmabuf", mode);
+                setenv("TRIERARCH_BUFFER", "dmabuf", 1);
+            }
+        } else {
+            ds_warn("[Wayland] buffer_mode XML entry incomplete");
+            setenv("TRIERARCH_BUFFER", "dmabuf", 1);
+        }
+    } else {
+        ds_warn("[Wayland] buffer_mode not found; using dmabuf");
+        setenv("TRIERARCH_BUFFER", "dmabuf", 1);
+    }
+
     const char *tag = "<string name=\"renderer_environment\">";
     char *content = strstr(xml, tag);
+
     if (!content) {
         ds_warn("[Wayland] renderer_environment entry not found");
-        return -1;
+
+        /*
+         * buffer_mode has already been loaded independently.
+         * Missing renderer variables must not invalidate buffer mode.
+         */
+        return 0;
     }
     content += strlen(tag);
     char *end = strstr(content, "</string>");
