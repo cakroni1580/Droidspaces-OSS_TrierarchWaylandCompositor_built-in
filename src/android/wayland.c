@@ -285,247 +285,184 @@ static int ds_setup_virgl_runtime(void) {
 
     return 0;
 }
-/*
- * CONTEXT NOTE:
- * APK executables must not be executed through the Android app-data
- * bind mount because container processes can encounter ENOKEY.
- *
- * The IME bridge is staged into /run/wayland/ime/bin because it is
- * SHM-only runtime state. The DMA-BUF reporter remains in /usr/bin.
+/* 
+ * Kedua executable diekspos melalui /usr/local/bin.
+ * Socket dan runtime state tetap di /run/wayland.
  */
-static int ds_stage_ime_binary(const char *name, int required) {
+
+static int ds_link_ime_binary(const char *name, int required)
+{
+    const char *bin_dir = "usr/local/bin";
+
     char source[PATH_MAX];
+    char target[PATH_MAX];
     char destination[PATH_MAX];
-    char temporary[PATH_MAX];
-    char destination_dir[PATH_MAX];
 
-    int runtime_ime = strcmp(name, DS_IME_BRIDGE_NAME) == 0;
-
+    /*
+     * CONTEXT NOTE:
+     * Called before pivot_root(), with cwd inside the guest rootfs.
+     *
+     * source:      Android host path, used for validation.
+     * target:      absolute guest path, stored in the symlink.
+     * destination: rootfs-relative path, used to create the link.
+     */
     int n = snprintf(source, sizeof(source),
                      "%s/wayland/runtime/ime/%s",
                      DS_APP_SRC, name);
 
     if (n < 0 || (size_t)n >= sizeof(source)) {
-        ds_warn("[Wayland][IME] source path too long: %s", name);
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+
+    n = snprintf(target, sizeof(target),
+                 "/%s/wayland/runtime/ime/%s",
+                 DS_APP_DST, name);
+
+    if (n < 0 || (size_t)n >= sizeof(target)) {
+        errno = ENAMETOOLONG;
         return -1;
     }
 
     n = snprintf(destination, sizeof(destination),
-                 runtime_ime
-                     ? "run/wayland/ime/bin/%s"
-                     : "usr/bin/%s",
-                 name);
+                 "%s/%s", bin_dir, name);
 
     if (n < 0 || (size_t)n >= sizeof(destination)) {
-        ds_warn("[Wayland][IME] destination path too long: %s", name);
+        errno = ENAMETOOLONG;
         return -1;
     }
 
-    n = snprintf(destination_dir, sizeof(destination_dir),
-                 "%s",
-                 runtime_ime ? "run/wayland/ime/bin" : "usr/bin");
+    struct stat st;
 
-    if (n < 0 || (size_t)n >= sizeof(destination_dir)) {
-        ds_warn("[Wayland][IME] destination directory path too long");
-        return -1;
-    }
-
-    n = snprintf(temporary, sizeof(temporary),
-                 "%s/.%s.tmp.%ld",
-                 destination_dir, name, (long)getpid());
-
-    if (n < 0 || (size_t)n >= sizeof(temporary)) {
-        ds_warn("[Wayland][IME] temporary path too long: %s", name);
-        return -1;
-    }
-
-    int input = open(source, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
-
-    if (input < 0) {
+    if (stat(source, &st) < 0) {
         if (!required && errno == ENOENT) {
-            ds_log("[Wayland][IME] optional binary not installed: %s",
+            ds_log("[Wayland][IME] optional binary unavailable: %s",
                    source);
             return 0;
         }
 
-        ds_warn("[Wayland][IME] cannot open APK binary %s: %s",
+        ds_warn("[Wayland][IME] source stat failed: %s: %s",
                 source, strerror(errno));
         return -1;
     }
 
-    struct stat source_st;
-
-    if (fstat(input, &source_st) < 0 ||
-        !S_ISREG(source_st.st_mode) ||
-        !(source_st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH))) {
-        ds_warn("[Wayland][IME] invalid or non-executable source: %s",
+    if (!S_ISREG(st.st_mode) ||
+        !(st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH))) {
+        ds_warn("[Wayland][IME] source is not an executable file: %s",
                 source);
-        close(input);
+        errno = EACCES;
         return -1;
     }
 
-    if (mkdir_p(destination_dir, 0755) < 0) {
-        ds_warn("[Wayland][IME] cannot create staging directory %s: %s",
-                destination_dir, strerror(errno));
-        close(input);
+    if (mkdir_p(bin_dir, 0755) < 0) {
+        ds_warn("[Wayland][IME] cannot create /%s: %s",
+                bin_dir, strerror(errno));
         return -1;
     }
 
-    int output = open(temporary,
-                      O_WRONLY | O_CREAT | O_TRUNC |
-                      O_CLOEXEC | O_NOFOLLOW,
-                      0755);
-
-    if (output < 0) {
-        ds_warn("[Wayland][IME] cannot create staging file %s: %s",
-                temporary, strerror(errno));
-        close(input);
-        return -1;
-    }
-
-    char buffer[16384];
-    int failed = 0;
-
-    for (;;) {
-        ssize_t bytes = read(input, buffer, sizeof(buffer));
-
-        if (bytes == 0)
-            break;
-
-        if (bytes < 0) {
-            if (errno == EINTR)
-                continue;
-
-            ds_warn("[Wayland][IME] source read failed for %s: %s",
-                    name, strerror(errno));
-            failed = 1;
-            break;
+    /*
+     * CONTEXT NOTE:
+     * Keep existing regular files intact.
+     * Replace an old symlink only when its target differs.
+     */
+    if (lstat(destination, &st) == 0) {
+        if (!S_ISLNK(st.st_mode)) {
+            ds_warn("[Wayland][IME] preserving existing file: /%s",
+                    destination);
+            errno = EEXIST;
+            return -1;
         }
 
-        ssize_t offset = 0;
+        char existing[PATH_MAX];
 
-        while (offset < bytes) {
-            ssize_t written = write(output,
-                                    buffer + offset,
-                                    (size_t)(bytes - offset));
+        ssize_t len = readlink(destination, existing,
+                               sizeof(existing) - 1);
 
-            if (written < 0 && errno == EINTR)
-                continue;
-
-            if (written <= 0) {
-                ds_warn("[Wayland][IME] staging write failed for %s: %s",
-                        name, strerror(errno));
-                failed = 1;
-                break;
-            }
-
-            offset += written;
+        if (len < 0) {
+            ds_warn("[Wayland][IME] readlink failed: /%s: %s",
+                    destination, strerror(errno));
+            return -1;
         }
 
-        if (failed)
-            break;
-    }
+        existing[len] = '\0';
 
-    if (!failed && fchmod(output, 0755) < 0) {
-        ds_warn("[Wayland][IME] chmod failed for %s: %s",
-                name, strerror(errno));
-        failed = 1;
-    }
+        if (strcmp(existing, target) == 0) {
+            ds_log("[Wayland][IME] link already present: /%s -> %s",
+                   destination, target);
+            return 0;
+        }
 
-    if (!failed && fsync(output) < 0) {
-        ds_warn("[Wayland][IME] fsync failed for %s: %s",
-                name, strerror(errno));
-        failed = 1;
-    }
-
-    if (close(output) < 0)
-        failed = 1;
-
-    close(input);
-
-    if (failed) {
-        unlink(temporary);
-        return -1;
-    }
-
-    if (rename(temporary, destination) < 0) {
-        ds_warn("[Wayland][IME] cannot install %s: %s",
+        if (unlink(destination) < 0) {
+            ds_warn("[Wayland][IME] unlink failed: /%s: %s",
+                    destination, strerror(errno));
+            return -1;
+        }
+    } else if (errno != ENOENT) {
+        ds_warn("[Wayland][IME] cannot inspect /%s: %s",
                 destination, strerror(errno));
-        unlink(temporary);
         return -1;
     }
 
-    struct stat installed_st;
-
-    if (stat(destination, &installed_st) < 0 ||
-        !S_ISREG(installed_st.st_mode) ||
-        !(installed_st.st_mode & S_IXUSR)) {
-        ds_warn("[Wayland][IME] staged binary verification failed: %s",
-                destination);
-        unlink(destination);
+    /*
+     * Do not stat(destination) before pivot_root():
+     * its absolute symlink target belongs to the guest namespace.
+     */
+    if (symlink(target, destination) < 0) {
+        ds_warn("[Wayland][IME] symlink failed: /%s -> %s: %s",
+                destination, target, strerror(errno));
         return -1;
     }
 
-    ds_log("[Wayland][IME] binary staged: %s -> /%s size=%lld mode=%04o",
-           source,
-           destination,
-           (long long)installed_st.st_size,
-           installed_st.st_mode & 07777);
+    ds_log("[Wayland][IME] binary linked: /%s -> %s",
+           destination, target);
 
     return 0;
 }
-/*
- * CONTEXT NOTE:
- * IME executables are staged into the container rootfs.
- *
- * Do not bind-mount DS_IME_RUNTIME_SOURCE:
- * Android app-data ext4 returns ENOKEY when container processes
- * attempt to read or execute files through that bind mount.
- *
- * Runtime sockets, state and logs belong to /run/wayland/ime,
- * which must reside on the container's writable runtime filesystem.
- */
-static int ds_setup_ime_runtime(void) {
+
+static int ds_setup_ime_runtime(void)
+{
     const char *buffer_mode = getenv("TRIERARCH_BUFFER");
     int use_shm = buffer_mode &&
                   strcmp(buffer_mode, "shm") == 0;
 
-    /*
-     * CONTEXT NOTE:
-     * The IME bridge is installed only for SHM.
-     * DMA-BUF must not stage or activate the IME bridge.
-     */
     if (use_shm) {
-        if (ds_stage_ime_binary(DS_IME_BRIDGE_NAME, 1) < 0) {
-            ds_warn("[Wayland][IME] bridge staging failed");
+        if (ds_link_ime_binary(DS_IME_BRIDGE_NAME, 1) < 0) {
+            ds_warn("[Wayland][IME] bridge link setup failed");
             return -1;
         }
 
+        /*
+         * CONTEXT NOTE:
+         * Only IME socket/state belongs here.
+         * No executable is copied into /run/wayland/ime/bin.
+         */
         if (mkdir_p("run/wayland/ime", 0777) < 0) {
-            ds_warn("[Wayland][IME] runtime directory creation failed");
+            ds_warn("[Wayland][IME] runtime directory creation failed: %s",
+                    strerror(errno));
             return -1;
         }
 
         if (chmod("run/wayland/ime", 0777) < 0) {
-            ds_warn("[Wayland][IME] runtime directory chmod failed");
+            ds_warn("[Wayland][IME] runtime directory chmod failed: %s",
+                    strerror(errno));
             return -1;
         }
 
-        ds_log("[Wayland][IME] SHM bridge installed");
+        ds_log("[Wayland][IME] SHM bridge linked in /usr/local/bin");
         return 0;
     }
 
     /*
      * CONTEXT NOTE:
-     * DMA-BUF mode stages only the optional device reporter.
-     * No IME executable or IME runtime directory is required.
+     * DMA-BUF uses only the optional device reporter.
+     * Its IPC socket remains /run/wayland/dmabuf-feedback.sock.
      */
-    if (ds_stage_ime_binary(DS_DMABUF_REPORT_NAME, 0) < 0) {
-        ds_warn("[Wayland][DMA-BUF] reporter staging failed");
+    if (ds_link_ime_binary(DS_DMABUF_REPORT_NAME, 0) < 0) {
+        ds_warn("[Wayland][DMA-BUF] reporter link setup failed");
         return -1;
     }
 
-    ds_log("[Wayland][DMA-BUF] reporter staged");
+    ds_log("[Wayland][DMA-BUF] reporter link setup completed");
     return 0;
 }
 /*
@@ -591,7 +528,7 @@ int ds_start_dmabuf_device_report(void) {
     }
 
     const char *reporter =
-        "/usr/bin/" DS_DMABUF_REPORT_NAME;
+        "/usr/local/bin/" DS_DMABUF_REPORT_NAME;
     const char *socket =
         "/run/wayland/dmabuf-feedback.sock";
 
