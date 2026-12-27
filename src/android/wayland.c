@@ -1116,3 +1116,36 @@ int ds_setup_wayland_socket(void) {
 
   return 0;
 }
+
+void ds_wayland_env_save(FILE *f, struct ds_config *cfg) {
+  if (!f || !cfg)
+    return;
+
+  if (!is_android() || !cfg->wayland ||
+      cfg->x11 || cfg->anland)
+    return;
+
+  const char *buffer = getenv("TRIERARCH_BUFFER");
+
+  if (buffer && strcmp(buffer, "shm") == 0) {
+    fprintf(f, "export WAYLAND_DISPLAY='wayland-0'\n");
+    fprintf(f, "export XDG_MENU_PREFIX='plasma-'\n");
+
+    ds_log("[Wayland][ENV] SHM: guest display=wayland-0");
+  } else {
+    /* Default buffer mode: DMA-BUF. */
+    fprintf(f,
+            "export WAYLAND_DISPLAY="
+            "'/run/wayland/wayland-trierarch'\n");
+
+    ds_log("[Wayland][ENV] DMA-BUF: guest display="
+           "/run/wayland/wayland-trierarch");
+  }
+
+  /* Common Wayland environment. */
+  fprintf(f, "export QT_QPA_PLATFORM='wayland'\n");
+  fprintf(f, "export XDG_SESSION_TYPE='wayland'\n");
+  fprintf(f, "export KWIN_OPENGL_INTERFACE='egl'\n");
+  fprintf(f, "export WLR_BACKENDS='wayland'\n");
+}
+
