@@ -325,15 +325,10 @@ static const char ime_kwin_dropin[] =
     "ExecStartPre=/usr/bin/mkdir -p /run/wayland/ime\n"
     "ExecStartPre=/usr/bin/chmod 0777 /run/wayland/ime\n"
 
-    /*
-     * CONTEXT NOTE:
-     * Explicitly distinguish the parent compositor socket
-     * from the socket exported by nested KWin.
-     */
     "ExecStart=\n"
     "ExecStart=/usr/bin/kwin_wayland_wrapper "
         "--wayland-display /run/wayland/wayland-trierarch "
-        "--socket wayland-0 --xwayland\n";
+        "--socket wayland-0\n";
 
 /*
  * Dedicated KWin configuration.
