@@ -545,7 +545,7 @@ static int ds_load_renderer_environment(void) {
     char *saveptr = NULL;
     for (char *line = strtok_r(content, "\n", &saveptr);
          line != NULL;
-         line = strtok_r(NULL, "\n", &saveptr));
+         line = strtok_r(NULL, "\n", &saveptr)) {
         line = ds_trim(line);
         if (!*line || *line == '#')
             continue;
