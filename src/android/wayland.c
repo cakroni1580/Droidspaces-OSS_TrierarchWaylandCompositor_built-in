@@ -47,6 +47,396 @@ static char *ds_trim(char *str) {
     DS_APP_DST "/wayland/runtime/dmabuf-feedback.sock"
 #define DS_DMABUF_FEEDBACK_SOCKET_TARGET \
     "run/wayland/dmabuf-feedback.sock"
+
+/*
+ * BEFORE:
+ * XML dibaca beberapa kali dan raw XML disimpan dalam static cache.
+ *
+ * AFTER:
+ * Satu parser untuk seluruh renderer preference.
+ * XML hanya dibaca dari Android host sebelum pivot_root().
+ *
+ * CONTEXT NOTE:
+ * buffer_mode adalah preference utama.
+ * TRIERARCH_BUFFER di renderer_environment tidak boleh override.
+ */
+
+#define DS_RENDERER_PREFS_XML \
+    "/data/data/com.droidspaces.app/shared_prefs/wayland_runtime_settings.xml"
+
+#define DS_RENDERER_XML_MAX (64 * 1024)
+#define DS_RENDERER_ENV_MAX 8192
+
+struct ds_renderer_config {
+    char buffer[16];
+    char renderer[64];
+    char environment[DS_RENDERER_ENV_MAX];
+};
+
+static const char *const ds_renderer_keys[] = {
+    "TRIERARCH_RENDERER",
+    "TRIERARCH_BUFFER",
+    "LIBGL_ALWAYS_SOFTWARE",
+    "GALLIUM_DRIVER",
+    "MESA_LOADER_DRIVER_OVERRIDE",
+    "VTEST_SOCKET_NAME",
+    "VTEST_RENDERER_SOCKET_NAME",
+    "TRIERARCH_TVG_SOCKET",
+    "VN_DEBUG",
+    "TURNIP_KMD",
+    "FD_FORCE_KGSL",
+    "KWIN_COMPOSE",
+    "WLR_RENDERER",
+    "QT_QUICK_BACKEND",
+};
+
+static int ds_renderer_key_allowed(const char *key)
+{
+    for (size_t i = 0;
+         i < sizeof(ds_renderer_keys) / sizeof(ds_renderer_keys[0]);
+         ++i) {
+        if (strcmp(key, ds_renderer_keys[i]) == 0)
+            return 1;
+    }
+
+    return 0;
+}
+
+static char *ds_trim(char *str)
+{
+    while (*str && isspace((unsigned char)*str))
+        ++str;
+
+    char *end = str + strlen(str);
+
+    while (end > str && isspace((unsigned char)end[-1]))
+        --end;
+
+    *end = '\0';
+    return str;
+}
+
+/*
+ * Decode XML entities exactly once.
+ * Android SharedPreferences menggunakan &#10; untuk newline.
+ */
+static void ds_decode_xml_entities(char *str)
+{
+    static const struct {
+        const char *entity;
+        char value;
+    } entities[] = {
+        { "&#10;", '\n' },
+        { "&#13;", '\r' },
+        { "&#9;",  '\t' },
+        { "&amp;", '&'  },
+        { "&lt;",  '<'  },
+        { "&gt;",  '>'  },
+        { "&quot;", '"' },
+        { "&apos;", '\'' },
+    };
+
+    char *src = str;
+    char *dst = str;
+
+    while (*src) {
+        size_t i;
+
+        for (i = 0; i < sizeof(entities) / sizeof(entities[0]); ++i) {
+            size_t len = strlen(entities[i].entity);
+
+            if (strncmp(src, entities[i].entity, len) == 0) {
+                *dst++ = entities[i].value;
+                src += len;
+                break;
+            }
+        }
+
+        if (i == sizeof(entities) / sizeof(entities[0]))
+            *dst++ = *src++;
+    }
+
+    *dst = '\0';
+}
+
+/*
+ * Extract satu string preference dari XML.
+ * Tidak memodifikasi XML asli.
+ */
+static int ds_xml_get_string(
+    const char *xml,
+    const char *name,
+    char *out,
+    size_t capacity)
+{
+    char tag[128];
+
+    int n = snprintf(tag, sizeof(tag),
+                     "<string name=\"%s\">", name);
+
+    if (n < 0 || (size_t)n >= sizeof(tag))
+        return -1;
+
+    const char *start = strstr(xml, tag);
+
+    if (!start)
+        return 0;
+
+    start += strlen(tag);
+
+    const char *end = strstr(start, "</string>");
+
+    if (!end)
+        return -1;
+
+    size_t len = (size_t)(end - start);
+
+    if (len >= capacity)
+        return -1;
+
+    memcpy(out, start, len);
+    out[len] = '\0';
+
+    ds_decode_xml_entities(out);
+    return 1;
+}
+
+/*
+ * CONTEXT NOTE:
+ * Dipanggil hanya ketika Android host filesystem masih tersedia.
+ * Tidak menyimpan raw XML dan tidak mengubah environment.
+ */
+static int ds_renderer_config_load(struct ds_renderer_config *cfg)
+{
+    if (!cfg)
+        return -1;
+
+    memset(cfg, 0, sizeof(*cfg));
+
+    strcpy(cfg->buffer, "dmabuf");
+    strcpy(cfg->renderer, "auto");
+
+    FILE *file = fopen(DS_RENDERER_PREFS_XML, "r");
+
+    if (!file)
+        return -1;
+
+    char *xml = malloc(DS_RENDERER_XML_MAX);
+
+    if (!xml) {
+        fclose(file);
+        return -1;
+    }
+
+    size_t len = fread(xml, 1, DS_RENDERER_XML_MAX - 1, file);
+    int failed = ferror(file) || fgetc(file) != EOF;
+
+    fclose(file);
+
+    if (failed) {
+        free(xml);
+        return -1;
+    }
+
+    xml[len] = '\0';
+
+    char buffer[32] = {0};
+    char renderer[64] = {0};
+
+    int b = ds_xml_get_string(xml, "buffer_mode",
+                              buffer, sizeof(buffer));
+
+    int r = ds_xml_get_string(xml, "graphics_renderer",
+                              renderer, sizeof(renderer));
+
+    int e = ds_xml_get_string(xml, "renderer_environment",
+                              cfg->environment,
+                              sizeof(cfg->environment));
+
+    free(xml);
+
+    if (b < 0 || r < 0 || e < 0)
+        return -1;
+
+    char *mode = ds_trim(buffer);
+
+    if (strcmp(mode, "shm") == 0 ||
+        strcmp(mode, "dmabuf") == 0)
+        strcpy(cfg->buffer, mode);
+
+    char *selected = ds_trim(renderer);
+
+    if (*selected)
+        strcpy(cfg->renderer, selected);
+
+    return 0;
+}
+
+/*
+ * CONTEXT NOTE:
+ * Hanya fungsi ini yang mengelola renderer environment.
+ * Buffer mode selalu diterapkan terakhir.
+ */
+static int ds_renderer_config_apply(
+    const struct ds_renderer_config *cfg)
+{
+    if (!cfg)
+        return -1;
+
+    for (size_t i = 0;
+         i < sizeof(ds_renderer_keys) / sizeof(ds_renderer_keys[0]);
+         ++i) {
+        unsetenv(ds_renderer_keys[i]);
+    }
+
+    char environment[DS_RENDERER_ENV_MAX];
+
+    memcpy(environment, cfg->environment, sizeof(environment));
+    environment[sizeof(environment) - 1] = '\0';
+
+    char *saveptr = NULL;
+
+    for (char *line = strtok_r(environment, "\n", &saveptr);
+         line;
+         line = strtok_r(NULL, "\n", &saveptr)) {
+
+        line = ds_trim(line);
+
+        if (!*line || *line == '#')
+            continue;
+
+        char *separator = strchr(line, '=');
+
+        if (!separator)
+            continue;
+
+        *separator = '\0';
+
+        char *key = ds_trim(line);
+        char *value = ds_trim(separator + 1);
+
+        if (!*key || !*value)
+            continue;
+
+        if (!ds_renderer_key_allowed(key))
+            continue;
+
+        if (strcmp(key, "TRIERARCH_BUFFER") == 0)
+            continue;
+
+        if (setenv(key, value, 1) < 0)
+            return -1;
+    }
+
+    return setenv("TRIERARCH_BUFFER", cfg->buffer, 1);
+}
+/*
+ * CONTEXT NOTE:
+ * Path relatif digunakan sebelum pivot_root().
+ * Path absolut digunakan setelah pivot_root().
+ *
+ * Syarat:
+ * /run harus tetap menunjuk filesystem yang sama pada kedua tahap.
+ * Jika /run dimount ulang oleh runtime, gunakan lokasi runtime
+ * lain yang memang dipertahankan oleh lifecycle Droidspaces.
+ */
+#define DS_RENDERER_STATE_REL "run/droidspaces-renderer.env"
+#define DS_RENDERER_STATE_ABS "/run/droidspaces-renderer.env"
+
+static int ds_renderer_state_save(
+    const struct ds_renderer_config *cfg)
+{
+    int fd = open(DS_RENDERER_STATE_REL,
+                  O_WRONLY | O_CREAT | O_TRUNC |
+                  O_NOFOLLOW | O_CLOEXEC, 0600);
+
+    if (fd < 0)
+        return -1;
+
+    FILE *file = fdopen(fd, "w");
+
+    if (!file) {
+        close(fd);
+        return -1;
+    }
+
+    /*
+     * Simpan hanya variabel allowlist yang sudah diterapkan.
+     * Tidak menyimpan XML atau seluruh environment proses.
+     */
+    for (size_t i = 0;
+         i < sizeof(ds_renderer_keys) / sizeof(ds_renderer_keys[0]);
+         ++i) {
+
+        const char *key = ds_renderer_keys[i];
+        const char *value = getenv(key);
+
+        if (value && fprintf(file, "%s=%s\n", key, value) < 0) {
+            fclose(file);
+            return -1;
+        }
+    }
+
+    (void)cfg;
+    return fclose(file) == 0 ? 0 : -1;
+}
+
+static int ds_renderer_state_restore(void)
+{
+    int fd = open(DS_RENDERER_STATE_ABS,
+                  O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+
+    if (fd < 0)
+        return -1;
+
+    FILE *file = fdopen(fd, "r");
+
+    if (!file) {
+        close(fd);
+        return -1;
+    }
+
+    struct ds_renderer_config cfg = {0};
+
+    strcpy(cfg.buffer, "dmabuf");
+
+    size_t len = fread(cfg.environment, 1,
+                       sizeof(cfg.environment) - 1, file);
+
+    int failed = ferror(file) || fgetc(file) != EOF;
+
+    fclose(file);
+
+    if (failed)
+        return -1;
+
+    cfg.environment[len] = '\0';
+
+    /*
+     * Snapshot memakai format KEY=VALUE, bukan XML.
+     * Ambil buffer mode sebelum renderer_config_apply()
+     * mengabaikan TRIERARCH_BUFFER dari environment.
+     */
+    char copy[DS_RENDERER_ENV_MAX];
+
+    memcpy(copy, cfg.environment, len + 1);
+
+    char *saveptr = NULL;
+
+    for (char *line = strtok_r(copy, "\n", &saveptr);
+         line;
+         line = strtok_r(NULL, "\n", &saveptr)) {
+
+        if (strcmp(line, "TRIERARCH_BUFFER=shm") == 0)
+            strcpy(cfg.buffer, "shm");
+
+        if (strcmp(line, "TRIERARCH_BUFFER=dmabuf") == 0)
+            strcpy(cfg.buffer, "dmabuf");
+    }
+
+    return ds_renderer_config_apply(&cfg);
+}
+
 static int ds_is_virgl_renderer_selected(void) {
     FILE *file = fopen(DS_RENDERER_PREFS_XML, "r");
     if (!file) {
@@ -91,108 +481,51 @@ static void ds_unmount_virgl_vtest_socket(void) {
                 strerror(errno));
     }
 }
-static void ds_unmount_virgl_runtime(void) {
-    // Child socket mount must be detached before its parent directory.
-    ds_unmount_virgl_vtest_socket();
-    if (umount2(DS_VIRGL_RUNTIME_TARGET, MNT_DETACH) == 0) {
-        ds_log("[Wayland][VirGL] runtime directory unmounted");
-    } else if (errno != EINVAL && errno != ENOENT) {
-        ds_log("[Wayland][VirGL] runtime unmount failed: %s",
-                strerror(errno));
-    }
+static void ds_unmount_virgl_runtime(void)
+{
+    umount2(DS_VIRGL_VTEST_SOCKET_TARGET, MNT_DETACH);
+    umount2(DS_VIRGL_RUNTIME_TARGET, MNT_DETACH);
 }
-static int ds_setup_virgl_runtime(void) {
-    int selected = ds_is_virgl_renderer_selected();
-    if (selected < 0) {
-        ds_warn("[Wayland][VirGL] renderer selection unknown; "
-                "existing runtime mount preserved");
-        return 0;
-    }
-    if (selected == 0) {
-        ds_unmount_virgl_runtime();
-        ds_log("[Wayland][VirGL] runtime mount skipped");
-        return 0;
-    }
-    struct stat source_st;
-    if (stat(DS_VIRGL_RUNTIME_SOURCE, &source_st) < 0 ||
-        !S_ISDIR(source_st.st_mode)) {
-        ds_log("[Wayland][VirGL] host runtime directory unavailable: %s",
-                DS_VIRGL_RUNTIME_SOURCE);
-        return -1;
-    }
-    ds_log("[Wayland][VirGL] validating host runtime directory: %s",
-       DS_VIRGL_RUNTIME_SOURCE);
+static int ds_setup_virgl_runtime(
+    const struct ds_renderer_config *cfg)
+{
+    /*
+     * CONTEXT NOTE:
+     * Runtime VirGL hanya dipasang ketika renderer=virgl.
+     * Renderer lain tidak membutuhkan vtest socket.
+     */
     ds_unmount_virgl_runtime();
-    if (mkdir_p(DS_VIRGL_RUNTIME_TARGET, 0777) < 0) {
-        ds_log("[Wayland][VirGL] cannot create runtime mountpoint: %s",
-                strerror(errno));
+
+    if (strcmp(cfg->renderer, "virgl") != 0)
+        return 0;
+
+    struct stat st;
+
+    if (stat(DS_VIRGL_RUNTIME_SOURCE, &st) < 0 ||
+        !S_ISDIR(st.st_mode))
         return -1;
-    }
+
+    if (stat(DS_VIRGL_VTEST_SOCKET_SOURCE, &st) < 0 ||
+        !S_ISSOCK(st.st_mode) ||
+        (st.st_mode & 0777) != 0666)
+        return -1;
+
+    if (mkdir_p(DS_VIRGL_RUNTIME_TARGET, 0777) < 0)
+        return -1;
+
     if (mount(DS_VIRGL_RUNTIME_SOURCE,
               DS_VIRGL_RUNTIME_TARGET,
-              NULL,
-              MS_BIND,
-              NULL) < 0) {
-        ds_log("[Wayland][VirGL] runtime directory bind failed: %s -> %s: %s",
-                DS_VIRGL_RUNTIME_SOURCE,
-                DS_VIRGL_RUNTIME_TARGET,
-                strerror(errno));
+              NULL, MS_BIND, NULL) < 0)
         return -1;
-    }
-    struct stat mounted_st;
-    if (stat(DS_VIRGL_RUNTIME_TARGET, &mounted_st) < 0 ||
-        !S_ISDIR(mounted_st.st_mode)) {
-        ds_warn("[Wayland][VirGL] mounted runtime directory verification failed");
-        umount2(DS_VIRGL_RUNTIME_TARGET, MNT_DETACH);
-        return -1;
-    }
-    ds_log("[Wayland][VirGL] host runtime exposed: %s -> /%s",
-           DS_VIRGL_RUNTIME_SOURCE,
-           DS_VIRGL_RUNTIME_TARGET);
-    struct stat vtest_st;
-    if (stat(DS_VIRGL_VTEST_SOCKET_SOURCE, &vtest_st) < 0) {
-        ds_warn("[Wayland][VirGL] primary vtest socket unavailable: %s: %s",
-                DS_VIRGL_VTEST_SOCKET_SOURCE,
-                strerror(errno));
-        ds_unmount_virgl_runtime();
-        return -1;
-    }
-    if (!S_ISSOCK(vtest_st.st_mode)) {
-        ds_warn("[Wayland][VirGL] primary vtest endpoint is not a Unix socket");
-        ds_unmount_virgl_runtime();
-        return -1;
-    }
-    if ((vtest_st.st_mode & 0777) != 0666) {
-        ds_warn(
-            "[Wayland][VirGL] vtest socket permission must be 0666; actual=%04o",
-            vtest_st.st_mode & 07777
-        );
-        ds_unmount_virgl_runtime();
-        return -1;
-    }
+
     if (ds_bind_mount_socket(
             DS_VIRGL_VTEST_SOCKET_SOURCE,
             DS_VIRGL_VTEST_SOCKET_TARGET,
-            0,
-            "VirGL vtest") < 0) {
-        ds_warn("[Wayland][VirGL] primary vtest socket bind failed");
+            0, "VirGL vtest") < 0) {
+        ds_unmount_virgl_runtime();
+        return -1;
+    }
 
-        ds_unmount_virgl_runtime();
-        return -1;
-    }
-    struct stat guest_vtest_st;
-    if (stat(DS_VIRGL_VTEST_SOCKET_TARGET, &guest_vtest_st) < 0 ||
-        !S_ISSOCK(guest_vtest_st.st_mode)) {
-        ds_warn("[Wayland][VirGL] guest vtest socket verification failed");
-        ds_unmount_virgl_runtime();
-        return -1;
-    }
-    ds_log(
-        "[Wayland][VirGL] primary vtest socket exposed: %s -> /%s mode=%04o",
-        DS_VIRGL_VTEST_SOCKET_SOURCE,
-        DS_VIRGL_VTEST_SOCKET_TARGET,
-        guest_vtest_st.st_mode & 07777
-    );
     return 0;
 }
 static int ds_link_ime_binary(const char *name, int required)
@@ -286,23 +619,18 @@ static int ds_link_ime_binary(const char *name, int required)
 }
 static int ds_setup_ime_runtime(void)
 {
-    const char *buffer_mode = getenv("TRIERARCH_BUFFER");
-    int use_shm = buffer_mode &&
-                  strcmp(buffer_mode, "shm") == 0;
-    if (use_shm) {
-        if (ds_link_ime_binary(DS_IME_BRIDGE_NAME, 1) < 0) {
-            ds_warn("[Wayland][IME] bridge link setup failed");
-            return -1;
-        }
-        ds_log("[Wayland][IME] SHM bridge linked in /usr/local/bin");
-        return 0;
-    }
-    if (ds_link_ime_binary(DS_DMABUF_REPORT_NAME, 0) < 0) {
-        ds_warn("[Wayland][DMA-BUF] reporter link setup failed");
+    const char *buffer = getenv("TRIERARCH_BUFFER");
+
+    if (!buffer)
         return -1;
-    }
-    ds_log("[Wayland][DMA-BUF] reporter link setup completed");
-    return 0;
+
+    if (strcmp(buffer, "shm") == 0)
+        return ds_link_ime_binary(DS_IME_BRIDGE_NAME, 1);
+
+    if (strcmp(buffer, "dmabuf") == 0)
+        return ds_link_ime_binary(DS_DMABUF_REPORT_NAME, 0);
+
+    return -1;
 }
 static int ds_setup_dmabuf_feedback_socket(void) {
     struct stat socket_st;
@@ -858,86 +1186,56 @@ int ds_setup_wayland_socket(void) {
   setenv("KWIN_OPENGL_INTERFACE", "egl", 1);
   setenv("WLR_BACKENDS", "wayland", 1);
 
-  ds_load_renderer_environment();
+  struct ds_renderer_config renderer;
+
+  if (ds_renderer_config_load(&renderer) < 0)
+      return -1;
+
+  if (ds_renderer_config_apply(&renderer) < 0)
+      return -1;
+
+  if (ds_renderer_state_save(&renderer) < 0)
+      return -1;
+
+  int use_shm = strcmp(renderer.buffer, "shm") == 0;
 
   /*
-   * CONTEXT NOTE:
-   * Resolve the buffer mode before selecting the guest socket.
-   * DMA-BUF remains the default when no mode is configured.
-   */
-  const char *buffer_mode = getenv("TRIERARCH_BUFFER");
-
-  if (!buffer_mode || !*buffer_mode) {
-      if (setenv("TRIERARCH_BUFFER", "dmabuf", 1) < 0) {
-          ds_warn("[Wayland] failed to set default buffer mode: %s",
-                  strerror(errno));
-          return -1;
-      }
-
-      buffer_mode = getenv("TRIERARCH_BUFFER");
-  }
-
-  int use_shm = buffer_mode &&
-                strcmp(buffer_mode, "shm") == 0;
-
-  /*
-   * SHM:
-   *   Guest applications connect to nested KWin.
-   *
-   * DMA-BUF:
-   *   Guest applications connect directly to Trierarch.
+   * SHM    : aplikasi guest -> nested KWin.
+   * DMA-BUF: aplikasi guest -> Trierarch langsung.
    */
   const char *guest_display = use_shm
       ? "wayland-0"
       : "/run/wayland/wayland-trierarch";
 
-  if (setenv("WAYLAND_DISPLAY", guest_display, 1) < 0) {
-      ds_warn("[Wayland] failed to set WAYLAND_DISPLAY: %s",
-              strerror(errno));
+  if (setenv("WAYLAND_DISPLAY", guest_display, 1) < 0)
       return -1;
-  }
 
-  ds_log("[Wayland] buffer=%s guest_display=%s",
-         buffer_mode ? buffer_mode : "dmabuf",
-         guest_display);
-
-  if (ds_setup_virgl_runtime() < 0) {
-      ds_warn("[Wayland][VirGL] host socket runtime setup failed");
+  if (ds_setup_virgl_runtime(&renderer) < 0)
       return -1;
-  }
 
-  if (ds_setup_ime_runtime() < 0) {
-      ds_warn("[Wayland] runtime component setup failed");
-  }
+  if (ds_setup_ime_runtime() < 0)
+      return -1;
 
-  if (ds_setup_plasma_menu() < 0) {
-        ds_warn("[Wayland][Plasma] menu integration failed");
-  }
+  if (ds_setup_plasma_menu() < 0)
+      return -1;
 
   if (use_shm) {
-      if (ds_setup_wayland_ime() < 0) {
-          ds_warn("[Wayland][IME] KWin integration failed");
-      }
-  } else {
-      if (ds_cleanup_kwin_shm_dropin() < 0) {
-          ds_warn("[Wayland][DMA-BUF] KWin SHM cleanup failed");
+      /*
+       * SHM menggunakan KWin nested dan drop-in.
+       */
+      if (ds_setup_wayland_ime() < 0)
           return -1;
-      }
-  }
+  } else {
+      /*
+       * DMA-BUF menggunakan KWin standard.
+       * Tidak memasang drop-in nested KWin.
+       */
+      if (ds_cleanup_kwin_shm_dropin() < 0)
+          return -1;
 
-  /*
-   * CONTEXT NOTE:
-   * DMA-BUF feedback socket is not required in SHM mode.
-   */
-  if (!use_shm) {
-      if (ds_setup_dmabuf_feedback_socket() < 0) {
-          ds_warn("[Wayland][DMA-BUF] feedback socket not exposed");
-      }
+      if (ds_setup_dmabuf_feedback_socket() < 0)
+          return -1;
   }
-  ds_log("[Wayland] WAYLAND_DISPLAY=%s",
-         getenv("WAYLAND_DISPLAY")
-             ? getenv("WAYLAND_DISPLAY")
-             : "(unset)");
 
   return 0;
 }
@@ -951,69 +1249,31 @@ void ds_wayland_env_restore(struct ds_config *cfg)
         cfg->anland)
         return;
 
-    int loaded = ds_load_renderer_environment();
-
-    if (loaded < 0) {
-        ds_warn("[Wayland][ENV] renderer environment restore failed");
+    ds_renderer_state_restore();
+}
+void ds_wayland_env_save(FILE *f, struct ds_config *cfg)
+{
+    if (!f || !cfg ||
+        !is_android() ||
+        !cfg->wayland ||
+        cfg->x11 ||
+        cfg->anland)
         return;
-    }
 
-    const char *buffer_mode = getenv("TRIERARCH_BUFFER");
+    const char *buffer = getenv("TRIERARCH_BUFFER");
 
-    if (!buffer_mode || !*buffer_mode) {
-        if (setenv("TRIERARCH_BUFFER", "dmabuf", 1) < 0) {
-            ds_warn("[Wayland][ENV] cannot restore default DMA-BUF mode: %s",
-                    strerror(errno));
-            return;
-        }
+    int use_shm = buffer && strcmp(buffer, "shm") == 0;
 
-        buffer_mode = "dmabuf";
-    }
+    fprintf(f, "export WAYLAND_DISPLAY='%s'\n",
+            use_shm
+                ? "wayland-0"
+                : "/run/wayland/wayland-trierarch");
 
-    if (strcmp(buffer_mode, "shm") != 0 &&
-        strcmp(buffer_mode, "dmabuf") != 0) {
-        ds_warn("[Wayland][ENV] invalid buffer mode '%s'; "
-                "using DMA-BUF", buffer_mode);
+    fprintf(f, "export QT_QPA_PLATFORM='wayland'\n");
+    fprintf(f, "export XDG_SESSION_TYPE='wayland'\n");
+    fprintf(f, "export KWIN_OPENGL_INTERFACE='egl'\n");
+    fprintf(f, "export WLR_BACKENDS='wayland'\n");
 
-        if (setenv("TRIERARCH_BUFFER", "dmabuf", 1) < 0) {
-            ds_warn("[Wayland][ENV] cannot set DMA-BUF fallback: %s",
-                    strerror(errno));
-            return;
-        }
-
-        buffer_mode = "dmabuf";
-    }
-
-    ds_log("[Wayland][ENV] restored buffer mode: %s", buffer_mode);
+    if (use_shm)
+        fprintf(f, "export XDG_MENU_PREFIX='plasma-'\n");
 }
-
-void ds_wayland_env_save(FILE *f, struct ds_config *cfg) {
-  if (!f || !cfg)
-    return;
-
-  if (!is_android() || !cfg->wayland ||
-      cfg->x11 || cfg->anland)
-    return;
-
-  const char *buffer = getenv("TRIERARCH_BUFFER");
-
-  if (buffer && strcmp(buffer, "shm") == 0) {
-    fprintf(f, "export WAYLAND_DISPLAY='wayland-0'\n");
-    fprintf(f, "export XDG_MENU_PREFIX='plasma-'\n");
-
-    ds_log("[Wayland][ENV] SHM: guest display=wayland-0");
-  } else {
-    /* Default buffer mode: DMA-BUF. */
-    fprintf(f,
-            "export WAYLAND_DISPLAY="
-            "'/run/wayland/wayland-trierarch'\n");
-
-    ds_log("[Wayland][ENV] DMA-BUF: guest display="
-           "/run/wayland/wayland-trierarch");
-  }
-  fprintf(f, "export QT_QPA_PLATFORM='wayland'\n");
-  fprintf(f, "export XDG_SESSION_TYPE='wayland'\n");
-  fprintf(f, "export KWIN_OPENGL_INTERFACE='egl'\n");
-  fprintf(f, "export WLR_BACKENDS='wayland'\n");
-}
-
