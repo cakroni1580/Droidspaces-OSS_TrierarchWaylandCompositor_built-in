@@ -957,37 +957,48 @@ int ds_setup_wayland_socket(void) {
   setenv("KWIN_OPENGL_INTERFACE", "egl", 1);
   setenv("WLR_BACKENDS", "wayland", 1);
 
-  /*
-   * CONTEXT NOTE:
-   * SHM uses nested KWin as the guest compositor.
-   * DMA-BUF currently bypasses nested KWin because its startup
-   * is not operational in this configuration.
-   *
-   * DMA-BUF is the default when TRIERARCH_BUFFER is unavailable.
-   */
   ds_load_renderer_environment();
 
+  /*
+   * CONTEXT NOTE:
+   * Resolve the buffer mode before selecting the guest socket.
+   * DMA-BUF remains the default when no mode is configured.
+   */
   const char *buffer_mode = getenv("TRIERARCH_BUFFER");
+
+  if (!buffer_mode || !*buffer_mode) {
+      if (setenv("TRIERARCH_BUFFER", "dmabuf", 1) < 0) {
+          ds_warn("[Wayland] failed to set default buffer mode: %s",
+                  strerror(errno));
+          return -1;
+      }
+
+      buffer_mode = getenv("TRIERARCH_BUFFER");
+  }
+
   int use_shm = buffer_mode &&
                 strcmp(buffer_mode, "shm") == 0;
 
-  if (!buffer_mode || !*buffer_mode) {
-      setenv("TRIERARCH_BUFFER", "dmabuf", 1);
-  }
-
   /*
    * SHM:
-   * Applications connect to nested KWin.
+   *   Guest applications connect to nested KWin.
    *
    * DMA-BUF:
-   * Applications connect directly to Trierarch as fallback/default.
+   *   Guest applications connect directly to Trierarch.
    */
-  if (use_shm) {
-      setenv("WAYLAND_DISPLAY", "wayland-0", 1);
-  } else {
-      setenv("WAYLAND_DISPLAY",
-             "/run/wayland/wayland-trierarch", 1);
+  const char *guest_display = use_shm
+      ? "wayland-0"
+      : "/run/wayland/wayland-trierarch";
+
+  if (setenv("WAYLAND_DISPLAY", guest_display, 1) < 0) {
+      ds_warn("[Wayland] failed to set WAYLAND_DISPLAY: %s",
+              strerror(errno));
+      return -1;
   }
+
+  ds_log("[Wayland] buffer=%s guest_display=%s",
+         buffer_mode ? buffer_mode : "dmabuf",
+         guest_display);
 
   if (ds_setup_virgl_runtime() < 0) {
       ds_warn("[Wayland][VirGL] host socket runtime setup failed");
@@ -1008,7 +1019,10 @@ int ds_setup_wayland_socket(void) {
       ds_warn("[Wayland][DMA-BUF] feedback socket not exposed");
   }
 
-  ds_log("[Wayland] WAYLAND_DISPLAY=/run/wayland/wayland-trierarch");
+  ds_log("[Wayland] WAYLAND_DISPLAY=%s",
+         getenv("WAYLAND_DISPLAY")
+             ? getenv("WAYLAND_DISPLAY")
+             : "(unset)");
 
   return 0;
 }
