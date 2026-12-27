@@ -41,7 +41,7 @@
     "/run/wayland/ime/data/applications/trierarch-wayland-ime.desktop"
 
 #define IME_RUNTIME_BRIDGE \
-    "/run/wayland/ime/bin/trierarch-wayland-ime-bridge"
+    "/usr/local/bin/trierarch-wayland-ime-bridge"
 
 #define IME_SOCKET \
     "/run/wayland/ime/trierarch-ime.sock"
