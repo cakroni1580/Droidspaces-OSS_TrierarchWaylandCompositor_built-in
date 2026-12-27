@@ -863,6 +863,92 @@ static int ds_load_renderer_environment(void) {
 
     return applied;
 }
+/* BEFORE
+ * int ds_setup_wayland_socket(void) {
+ */
+
+/* AFTER
+ * CONTEXT NOTE:
+ * Called before pivot_root(), with cwd inside the guest rootfs.
+ *
+ * Plasma runs through systemd user services, not startplasma.
+ * Persist XDG_MENU_PREFIX in the guest environment generator
+ * and rebuild KService cache before plasmashell starts.
+ */
+static int ds_setup_plasma_menu(void)
+{
+    const char *env_dir = "etc/environment.d";
+    const char *env_file = "etc/environment.d/90-droidspaces-plasma.conf";
+
+    const char *unit_dir =
+        "etc/systemd/user/plasma-plasmashell.service.d";
+
+    const char *unit_file =
+        "etc/systemd/user/plasma-plasmashell.service.d/"
+        "90-droidspaces-menu.conf";
+
+    if (mkdir_p(env_dir, 0755) < 0 ||
+        mkdir_p(unit_dir, 0755) < 0) {
+        ds_warn("[Wayland][Plasma] cannot create configuration: %s",
+                strerror(errno));
+        return -1;
+    }
+
+    FILE *file = fopen(env_file, "w");
+
+    if (!file) {
+        ds_warn("[Wayland][Plasma] cannot write %s: %s",
+                env_file, strerror(errno));
+        return -1;
+    }
+
+    int written = fprintf(file, "XDG_MENU_PREFIX=plasma-\n");
+    int closed = fclose(file);
+
+    if (written < 0 || closed != 0) {
+        ds_warn("[Wayland][Plasma] environment write failed");
+        return -1;
+    }
+
+    file = fopen(unit_file, "w");
+
+    if (!file) {
+        ds_warn("[Wayland][Plasma] cannot write %s: %s",
+                unit_file, strerror(errno));
+        return -1;
+    }
+
+    /*
+     * CONTEXT NOTE:
+     * Run in the actual Plasma user session so the cache is
+     * generated for the correct UID and XDG environment.
+     *
+     * The '-' prefix allows plasmashell to start if the
+     * cache rebuild is unavailable.
+     */
+    written = fprintf(file,
+        "[Service]\n"
+        "Environment=XDG_MENU_PREFIX=plasma-\n"
+        "ExecStartPre=-/usr/bin/kbuildsycoca6 --noincremental\n");
+
+    closed = fclose(file);
+
+    if (written < 0 || closed != 0) {
+        ds_warn("[Wayland][Plasma] service override write failed");
+        return -1;
+    }
+
+    if (setenv("XDG_MENU_PREFIX", "plasma-", 1) < 0) {
+        ds_warn("[Wayland][Plasma] setenv failed: %s",
+                strerror(errno));
+        return -1;
+    }
+
+    ds_log("[Wayland][Plasma] menu prefix configured; "
+           "KService cache rebuild scheduled");
+
+    return 0;
+}
 
 int ds_setup_wayland_socket(void) {
   const char *runtime_src = DS_APP_SRC;
@@ -1007,6 +1093,10 @@ int ds_setup_wayland_socket(void) {
 
   if (ds_setup_ime_runtime() < 0) {
       ds_warn("[Wayland] runtime component setup failed");
+  }
+
+  if (ds_setup_plasma_menu() < 0) {
+        ds_warn("[Wayland][Plasma] menu integration failed");
   }
 
   if (use_shm) {
