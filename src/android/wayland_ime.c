@@ -298,10 +298,38 @@ static const char ime_desktop_content[] =
  */
 static const char ime_kwin_dropin[] =
     "[Service]\n"
-    "Environment=WAYLAND_DISPLAY=wayland-0\n"
-    "Environment=XDG_CONFIG_DIRS=/usr/local/share/droidspaces/ime/config:/etc/xdg\n"
+
+    /*
+     * CONTEXT NOTE:
+     * This environment belongs to the KWin user service.
+     *
+     * KWin connects to the Android Trierarch compositor.
+     * Guest applications connect to KWin's wayland-0 socket.
+     *
+     * Do not use WAYLAND_DISPLAY=wayland-0 for the parent
+     * compositor connection.
+     */
+    "Environment=WAYLAND_DISPLAY=/run/wayland/wayland-trierarch\n"
+    "Environment=QT_QPA_PLATFORM=wayland\n"
+    "Environment=XDG_SESSION_TYPE=wayland\n"
+    "Environment=KWIN_OPENGL_INTERFACE=egl\n"
+    "Environment=WLR_BACKENDS=wayland\n"
+
+    /*
+     * Keep the dedicated IME configuration outside /run.
+     * The live socket directory is created during service startup.
+     */
+    "Environment=XDG_CONFIG_DIRS="
+        "/usr/local/share/droidspaces/ime/config:/etc/xdg\n"
+
     "ExecStartPre=/usr/bin/mkdir -p /run/wayland/ime\n"
     "ExecStartPre=/usr/bin/chmod 0777 /run/wayland/ime\n"
+
+    /*
+     * CONTEXT NOTE:
+     * Explicitly distinguish the parent compositor socket
+     * from the socket exported by nested KWin.
+     */
     "ExecStart=\n"
     "ExecStart=/usr/bin/kwin_wayland_wrapper "
         "--wayland-display /run/wayland/wayland-trierarch "
