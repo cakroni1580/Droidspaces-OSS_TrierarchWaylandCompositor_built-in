@@ -65,23 +65,11 @@ void ds_env_boot_setup(struct ds_config *cfg) {
     }
   }
 
-  char trierarch_buffer[32] = {0};
-
-  if (is_android() && cfg->wayland &&
-    !cfg->x11 && !cfg->anland) {
-
-    const char *buffer = getenv("TRIERARCH_BUFFER");
-
-    if (buffer && *buffer)
-      safe_strncpy(trierarch_buffer, buffer, sizeof(trierarch_buffer));
-  }
-
   clearenv();
   set_container_defaults(term_buf);
 
-  if (trierarch_buffer[0])
-    setenv("TRIERARCH_BUFFER", trierarch_buffer, 1);
-
+  ds_wayland_env_restore(cfg);
+  
   /* Standard Linux LANG default */
   setenv("LANG", "en_US.UTF-8", 0);
 
