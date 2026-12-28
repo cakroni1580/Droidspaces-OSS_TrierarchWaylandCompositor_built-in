@@ -119,8 +119,7 @@ fun ControlPanelScreen(
     }
 
     val hasRunningWayland = containerViewModel.containerList.any {
-        it.isRunning && it.enableWayland &&
-             !it.enableTermuxX11 && !it.enableAnland
+        it.isRunning && it.enableWayland && !it.enableAnland
     }
 
     // CONTEXT: Zygone tidak memakai WaylandForegroundService.
@@ -241,7 +240,7 @@ fun ControlPanelScreen(
                         }
                         // Wayland display card — shown on arm64 when compositor is running
                         val hasWaylandContainer = runningContainers.any {
-                            it.enableWayland && !it.enableTermuxX11 && !it.enableAnland
+                            it.enableWayland && !it.enableAnland
                         }
                         if (
                             Constants.isArm64 &&
