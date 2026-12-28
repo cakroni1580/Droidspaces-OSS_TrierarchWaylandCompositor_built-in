@@ -130,6 +130,7 @@ SRCS = $(SRC_DIR)/main.c \
        $(SRC_DIR)/container/info.c \
        $(SRC_DIR)/container/restart.c \
        $(SRC_DIR)/android/helpers.c \
+	   $(SRC_DIR)/android/zygone.c \
        $(SRC_DIR)/status/collect.c \
        $(SRC_DIR)/status/show.c \
        $(SRC_DIR)/cli/options.c \
@@ -144,17 +145,15 @@ SRCS = $(SRC_DIR)/main.c \
        $(SRC_DIR)/daemon/server.c \
        $(SRC_DIR)/daemon/client.c \
        $(SRC_DIR)/cli/check.c \
-       $(SRC_DIR)/android/x11.c \
-       $(SRC_DIR)/android/virgl.c \
-       $(SRC_DIR)/android/pulseaudio.c \
        $(SRC_DIR)/android/wayland.c \
 	   $(SRC_DIR)/android/session.c \
 	   $(SRC_DIR)/android/wayland_ime.c \
        $(SRC_DIR)/android/anland/anland.c \
        $(SRC_DIR)/android/anland/display_daemon.c
 
-# Hardened warning set, all warnings are errors
-CFLAGS  = -Wall -Wextra -Wpedantic -Werror -O2 -flto=auto -std=gnu99 -I$(SRC_DIR)/include -no-pie -pthread
+# Debian's gcc compiles for PIE unless told not to, and -no-pie only reaches the link:
+# a static binary gains nothing from it and comes out larger, most of all on x86
+CFLAGS  = -Wall -Wextra -Wpedantic -Werror -O2 -flto=auto -std=gnu99 -I$(SRC_DIR)/include -fno-pie -pthread
 CFLAGS += -Wformat=2 -Wformat-security -Wformat-overflow=2 -Wformat-truncation=2
 CFLAGS += -Wnull-dereference -Wcast-qual -Wlogical-op -Wshadow -Wdouble-promotion -Wundef
 CFLAGS += -Wduplicated-cond -Wduplicated-branches -Wimplicit-fallthrough=3
@@ -291,7 +290,7 @@ busybox-x86_64 busybox-aarch64 busybox-armhf busybox-x86: busybox-%:
 		echo "$$stamp" > $$o/config-stamp || exit 1; \
 	fi; \
 	$(MAKE) -s "$$@" AR=$${CROSS_CC}-ar \
-		EXTRA_CFLAGS="-flto -Os -ffunction-sections -fdata-sections" \
+		EXTRA_CFLAGS="-fno-pie -flto -Os -ffunction-sections -fdata-sections" \
 		EXTRA_LDFLAGS="-flto -Wl,--gc-sections" -j$(NPROC) busybox && \
 	cp $$o/busybox $(OUT_DIR)/$@ && echo "[+] Built: $(OUT_DIR)/$@"
 
