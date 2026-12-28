@@ -11,7 +11,6 @@
 #define _GNU_SOURCE
 #include "droidspaces.h"
 
-#include "internal.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
