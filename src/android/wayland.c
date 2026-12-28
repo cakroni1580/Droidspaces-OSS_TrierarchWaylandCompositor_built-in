@@ -920,6 +920,43 @@ void ds_wayland_env_restore(struct ds_config *cfg)
 
     ds_renderer_state_restore();
 }
+/*
+ * Simpan seluruh renderer environment yang masuk allowlist
+ * ke /run/droidspaces.env melalui pemanggil ds_env_save().
+ *
+ * CONTEXT NOTE:
+ * - Tidak membaca ulang SharedPreferences.
+ * - Tidak membaca snapshot renderer.
+ * - Menggunakan environment aktif setelah ds_env_boot_setup().
+ * - Hanya mengekspor key dari ds_renderer_keys.
+ * - Single quote di value di-escape agar aman untuk shell.
+ * - SHM dan DMA-BUF tetap menggunakan display masing-masing.
+ */
+
+static int ds_wayland_write_shell_export(
+    FILE *file,
+    const char *key,
+    const char *value)
+{
+    if (!file || !key || !value)
+        return -1;
+
+    if (fprintf(file, "export %s='", key) < 0)
+        return -1;
+
+    for (const char *p = value; *p; ++p) {
+        if (*p == '\'') {
+            if (fputs("'\\''", file) == EOF)
+                return -1;
+        } else {
+            if (fputc(*p, file) == EOF)
+                return -1;
+        }
+    }
+
+    return fputs("'\n", file) == EOF ? -1 : 0;
+}
+
 void ds_wayland_env_save(FILE *f, struct ds_config *cfg)
 {
     if (!f || !cfg ||
@@ -929,20 +966,60 @@ void ds_wayland_env_save(FILE *f, struct ds_config *cfg)
         cfg->anland)
         return;
 
-    const char *buffer = getenv("TRIERARCH_BUFFER");
+    /*
+     * Context:
+     * Persist renderer environment yang sudah aktif.
+     * Jangan mengambil nilai langsung dari XML karena konfigurasi
+     * runtime mungkin sudah melalui proses restore dan override.
+     */
+    for (size_t i = 0;
+         i < sizeof(ds_renderer_keys) / sizeof(ds_renderer_keys[0]);
+         ++i) {
 
+        const char *key = ds_renderer_keys[i];
+        const char *value = getenv(key);
+
+        if (!value)
+            continue;
+
+        if (ds_wayland_write_shell_export(f, key, value) < 0) {
+            ds_warn("[Wayland] failed to persist renderer variable: %s",
+                    key);
+            return;
+        }
+    }
+
+    /*
+     * SHM:
+     * Guest aplikasi -> nested KWin.
+     *
+     * DMA-BUF:
+     * Guest aplikasi -> Trierarch langsung.
+     */
+    const char *buffer = getenv("TRIERARCH_BUFFER");
     int use_shm = buffer && strcmp(buffer, "shm") == 0;
 
-    fprintf(f, "export WAYLAND_DISPLAY='%s'\n",
-            use_shm
-                ? "wayland-0"
-                : "/run/wayland/wayland-trierarch");
+    const char *guest_display = use_shm
+        ? "wayland-0"
+        : "/run/wayland/wayland-trierarch";
 
-    fprintf(f, "export QT_QPA_PLATFORM='wayland'\n");
-    fprintf(f, "export XDG_SESSION_TYPE='wayland'\n");
-    fprintf(f, "export KWIN_OPENGL_INTERFACE='egl'\n");
-    fprintf(f, "export WLR_BACKENDS='wayland'\n");
+    if (fprintf(f,
+                "export WAYLAND_DISPLAY='%s'\n"
+                "export QT_QPA_PLATFORM='wayland'\n"
+                "export XDG_SESSION_TYPE='wayland'\n"
+                "export KWIN_OPENGL_INTERFACE='egl'\n"
+                "export WLR_BACKENDS='wayland'\n",
+                guest_display) < 0) {
+        ds_warn("[Wayland] failed to persist Wayland environment");
+        return;
+    }
 
-    if (use_shm)
-        fprintf(f, "export XDG_MENU_PREFIX='plasma-'\n");
+    if (use_shm &&
+        fprintf(f, "export XDG_MENU_PREFIX='plasma-'\n") < 0) {
+        ds_warn("[Wayland][SHM] failed to persist Plasma menu prefix");
+        return;
+    }
+
+    ds_log("[Wayland] renderer and display environment persisted "
+           "(buffer=%s)", use_shm ? "shm" : "dmabuf");
 }
