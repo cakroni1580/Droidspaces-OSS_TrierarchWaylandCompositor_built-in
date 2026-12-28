@@ -94,13 +94,11 @@ void print_usage(void) {
       "      --anland              Embed the anland display daemon "
       "      --wayland             Bridge Wayland compositor socket into container "
       "(Android)\n"
+      "      --wayland             Bridge Wayland compositor socket into container "
+      "(Android)\n"
       "      --zygone              Show the desktop on the phone's screen "
       "with Zygone\n"
       "                            (Android, needs the Zygone module)\n\n");
-      "(Android)\n\n"
-
-      "      --wayland             Bridge Wayland compositor socket into container "
-      "support\n\n");
 
   printf(C_BOLD "Options (Resource Limits):" C_RESET "\n"
                 "      --memory=LIMIT        Memory limit (e.g. 512M, 2G)\n"
