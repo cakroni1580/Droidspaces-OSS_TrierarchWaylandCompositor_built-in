@@ -566,19 +566,9 @@ int internal_boot(struct ds_config *cfg) {
    * by wayland.c.
    */
   
-  if (is_android() && cfg->wayland &&
-      !cfg->x11 && !cfg->anland) {
-
-      if (strcmp(cfg->compositor, "zygone") == 0) {
-
-          ds_log("[Wayland] selected compositor: zygone");
-          ds_zygone_setup_socket(cfg->container_name);
-
-      } else {
-
+  if (is_android() && cfg->wayland) {
           ds_log("[Wayland] selected compositor: trierarch");
           ds_setup_wayland_socket();
-      }
   }
 
   /* 17. pivot_root with MS_MOVE+chroot fallback for ramfs/rootfs environments
