@@ -160,6 +160,7 @@ static const char ds_session_script[] =
 "if systemd-run --user \\\n"
 "    --unit=droidspaces-desktop-session \\\n"
 "    --property=Type=exec \\\n"
+"    --collect \\\n"
 "    -- \"${exec_args[@]}\"; then\n"
 "    echo '[Droidspaces] Session launched'\n"
 "else\n"
