@@ -340,16 +340,6 @@ fun ContainerConfigForm(
         }
         GroupDivider()
         SwitchItem(
-            icon = Icons.Default.Layers,
-            title = context.getString(R.string.enable_virgl),
-            summary = if (termux) context.getString(R.string.enable_virgl_description)
-                else context.getString(R.string.termux_not_installed),
-            checked = state.enableVirgl,
-            enabled = termux,
-            onCheckedChange = { clearFocus(); onStateChange(state.copy(enableVirgl = it)) }
-        )
-        GroupDivider()
-        SwitchItem(
             icon = DsIcons.Zygone,
             title = context.getString(R.string.enable_zygone),
             summary = when {
