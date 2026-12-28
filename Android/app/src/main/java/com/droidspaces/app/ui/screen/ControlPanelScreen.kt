@@ -375,10 +375,11 @@ private fun WaylandDisplayCard(
 private fun ZygoneDisplayAction() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val zygoneBinary = "/bin/zygone"
+    val zygoneBinary = "/data/local/zygone/bin/zygone"
 
     // null = belum diperiksa, true = running, false = not running.
     var zygoneRunning by remember { mutableStateOf<Boolean?>(null) }
+    var zygonePid by remember { mutableStateOf<Int?>(null) }
     var checking by remember { mutableStateOf(false) }
 
     Column(
@@ -401,7 +402,7 @@ private fun ZygoneDisplayAction() {
 
             Text(
                 text = when (zygoneRunning) {
-                    true -> "Zygone compositor active"
+                    true -> "Zygone running • PID ${zygonePid ?: "unknown"}"
                     false -> "Zygone compositor is not running"
                     null -> "Zygone status not checked"
                 },
@@ -454,14 +455,13 @@ private fun ZygoneDisplayAction() {
                                     "Zygone status: exit=$exitCode output=$output"
                                 )
 
-                                if (
-                                    exitCode == 0 &&
-                                    Regex(
-                                        """\brunning,\s*pid\s+\d+""",
-                                        RegexOption.IGNORE_CASE
-                                    ).containsMatchIn(output)
-                                ) {
-                                    "running"
+                                val pidMatch = Regex(
+                                    """\brunning,\s*pid\s+(\d+)""",
+                                    RegexOption.IGNORE_CASE
+                                ).find(output)
+
+                                if (exitCode == 0 && pidMatch != null) {
+                                    "running:${pidMatch.groupValues[1]}"
                                 } else {
                                     "not_running"
                                 }
@@ -506,9 +506,10 @@ private fun ZygoneDisplayAction() {
                                 ).show()
                             }
 
-                            "running" -> {
-                                zygoneRunning = true
-
+                            else -> {
+                              if (result.startsWith("running:")) {
+                                  zygoneRunning = true
+                                  zygonePid = result.substringAfter(":").toIntOrNull()
                                 // Only launch display after status confirms running.
                                 withContext(Dispatchers.IO) {
                                     try {
