@@ -380,6 +380,7 @@ int ds_apply_cli_overrides(int argc, char **argv, struct ds_config *cfg,
       break;
     case 'W':
       cfg->wayland = 1;
+      break;
     case 290:
       cfg->zygone = 1;
       break;
