@@ -3,20 +3,17 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * BEFORE:
- * Desktop session harus dijalankan manual dari terminal.
- *
- * AFTER:
- * Interactive Bash menampilkan pilihan Wayland session.
- * Launcher berjalan melalui systemd --user.
- * Terminal tetap berada di shell setelah session dipilih.
+ * - Interactive Bash menampilkan pilihan Wayland session.
+ * - Launcher menggunakan systemd --user.
+ * - Mendukung login shell dan non-login shell.
+ * - Terminal tetap berada di shell setelah session dipilih.
  *
  * CONTEXT NOTE:
  * - Dipanggil sebelum pivot_root().
  * - Current working directory adalah rootfs guest.
- * - Tidak menjalankan desktop dari proses C runtime.
- * - Tidak mengubah konfigurasi renderer atau KWin.
- * - Session diambil dari /usr/share/wayland-sessions/.
+ * - Desktop dijalankan oleh user manager, bukan runtime C.
+ * - Tidak mengubah renderer, buffer, atau konfigurasi KWin.
+ * - Session berasal dari /usr/share/wayland-sessions/.
  */
 
 #define _GNU_SOURCE
@@ -37,25 +34,29 @@
 #define DS_SESSION_BASHRC \
     "etc/bash.bashrc"
 
+#define DS_SESSION_PROFILE \
+    "etc/profile"
+
 #define DS_SESSION_MARKER \
     "# BEGIN DROIDSPACES SESSION SELECTOR"
 
 /*
- * Script dijalankan sebagai user yang membuka terminal.
- * Tidak melakukan fork dari proses runtime C.
+ * CONTEXT NOTE:
+ * Script di-source dari interactive Bash.
+ * Gunakan return, bukan exit atau exec.
  */
 static const char ds_session_script[] =
 "#!/bin/bash\n"
 "\n"
 "# Droidspaces universal Wayland session selector\n"
-"# CONTEXT: Desktop launcher berjalan melalui systemd --user.\n"
+"# CONTEXT: Launch desktop through systemd --user.\n"
 "\n"
 "[[ $- == *i* ]] || return 0\n"
 "[[ -n \"${WAYLAND_DISPLAY:-}\" ]] || return 0\n"
 "[[ -t 0 && -t 1 ]] || return 0\n"
 "[[ -z \"${DS_SESSION_MENU_SHOWN:-}\" ]] || return 0\n"
 "\n"
-"# Hindari menu berulang pada subshell.\n"
+"# Prevent duplicate menus in nested shells.\n"
 "export DS_SESSION_MENU_SHOWN=1\n"
 "\n"
 "if ! systemctl --user show-environment >/dev/null 2>&1; then\n"
@@ -63,6 +64,7 @@ static const char ds_session_script[] =
 "    return 0\n"
 "fi\n"
 "\n"
+"# Do not launch another desktop while one is active.\n"
 "if systemctl --user is-active --quiet \\\n"
 "    droidspaces-desktop-session.service; then\n"
 "    return 0\n"
@@ -71,7 +73,7 @@ static const char ds_session_script[] =
 "files=()\n"
 "names=()\n"
 "\n"
-"# Baca session yang terpasang dari paket desktop.\n"
+"# Read installed Wayland desktop entries.\n"
 "for file in /usr/share/wayland-sessions/*.desktop; do\n"
 "    [[ -f \"$file\" ]] || continue\n"
 "\n"
@@ -109,83 +111,80 @@ static const char ds_session_script[] =
 "fi\n"
 "\n"
 "index=$((10#$choice - 1))\n"
+"\n"
 "if (( index >= ${#files[@]} )); then\n"
 "    echo '[Droidspaces] Invalid selection'\n"
 "    return 0\n"
 "fi\n"
 "\n"
-"if [[ ! -x /usr/bin/gio ]]; then\n"
-"    echo '[Droidspaces] /usr/bin/gio is required'\n"
+/*
+ * Ambil Exec= dari desktop entry dan jalankan langsung
+ * melalui systemd --user.
+ *
+ * CONTEXT NOTE:
+ * Parser ini ditujukan untuk Exec sederhana yang digunakan
+ * Weston, Labwc, dan Plasma. Bukan parser desktop-entry penuh.
+ * Tidak menggunakan eval atau shell -c.
+ */
+"exec_line=$(sed -n '/^\\[Desktop Entry\\]/,/^\\[/s/^Exec=//p' \\\n"
+"    \"${files[index]}\" | head -n 1)\n"
+"\n"
+"if [[ -z \"$exec_line\" ]]; then\n"
+"    echo '[Droidspaces] Session Exec entry is empty'\n"
 "    return 0\n"
 "fi\n"
 "\n"
-"# Import environment yang tersedia ke user manager.\n"
+"# Split simple Exec command into executable and arguments.\n"
+"read -r -a exec_args <<< \"$exec_line\"\n"
+"\n"
+"if (( ${#exec_args[@]} == 0 )); then\n"
+"    echo '[Droidspaces] Invalid session command'\n"
+"    return 0\n"
+"fi\n"
+"\n"
+"echo \"[Droidspaces] Starting ${names[index]}\"\n"
+"echo \"[Droidspaces] Exec: $exec_line\"\n"
+"\n"
+"# CONTEXT: Forward Wayland and renderer environment.\n"
 "systemctl --user import-environment \\\n"
 "    WAYLAND_DISPLAY XDG_SESSION_TYPE QT_QPA_PLATFORM \\\n"
 "    TRIERARCH_RENDERER TRIERARCH_BUFFER \\\n"
 "    GALLIUM_DRIVER TURNIP_KMD FD_FORCE_KGSL \\\n"
 "    >/dev/null 2>&1\n"
 "\n"
-"echo \"[Droidspaces] Starting ${names[index]}\"\n"
+"# Clear an old inactive transient unit if present.\n"
+"systemctl --user reset-failed \\\n"
+"    droidspaces-desktop-session.service \\\n"
+"    >/dev/null 2>&1 || true\n"
 "\n"
-"# CONTEXT: GIO memproses Exec= dari desktop entry.\n"
-"# Jangan eval Exec= sebagai shell command.\n"
-"# RemainAfterExit menjaga penanda launcher sudah dipanggil.\n"
-"systemd-run --user \\\n"
+"if systemd-run --user \\\n"
 "    --unit=droidspaces-desktop-session \\\n"
 "    --property=Type=exec \\\n"
-"    --property=RemainAfterExit=yes \\\n"
-"    /usr/bin/gio launch \"${files[index]}\"\n"
+"    -- \"${exec_args[@]}\"; then\n"
+"    echo '[Droidspaces] Session launched'\n"
+"else\n"
+"    echo '[Droidspaces] Session launch failed'\n"
+"fi\n"
 "\n"
 "echo '[Droidspaces] Returning to shell'\n"
 "return 0\n";
 
-
 /*
- * Install script dan hook secara idempotent.
- *
  * CONTEXT NOTE:
- * Path relatif karena dipanggil sebelum pivot_root().
+ * /etc/bash.bashrc digunakan interactive non-login Bash.
+ * /etc/profile digunakan login shell.
+ *
+ * DS_SESSION_MENU_SHOWN mencegah menu muncul dua kali.
  */
-int ds_setup_session(void)
+static int ds_install_session_hook(const char *path)
 {
-    struct stat st;
-
-    if (mkdir_p("usr/local/bin", 0755) < 0) {
-        ds_warn("[Session] mkdir failed: %s", strerror(errno));
-        return -1;
-    }
-
-    FILE *file = fopen(DS_SESSION_SCRIPT, "w");
-
-    if (!file) {
-        ds_warn("[Session] cannot write /%s: %s",
-                DS_SESSION_SCRIPT, strerror(errno));
-        return -1;
-    }
-
-    int written = fputs(ds_session_script, file);
-    int closed = fclose(file);
-
-    if (written == EOF || closed != 0)
-        return -1;
-
-    if (chmod(DS_SESSION_SCRIPT, 0755) < 0)
-        return -1;
-
-    /*
-     * Debian interactive Bash membaca /etc/bash.bashrc.
-     * Hook berlaku untuk root dan regular user.
-     *
-     * Jangan overwrite konfigurasi Bash yang sudah ada.
-     */
+    FILE *file;
+    char line[512];
     int installed = 0;
 
-    file = fopen(DS_SESSION_BASHRC, "r");
+    file = fopen(path, "r");
 
     if (file) {
-        char line[512];
-
         while (fgets(line, sizeof(line), file)) {
             if (strstr(line, DS_SESSION_MARKER)) {
                 installed = 1;
@@ -195,52 +194,105 @@ int ds_setup_session(void)
 
         fclose(file);
     } else if (errno != ENOENT) {
-        ds_warn("[Session] cannot read /%s: %s",
-                DS_SESSION_BASHRC, strerror(errno));
+        ds_warn("[Session] Cannot read /%s: %s",
+                path, strerror(errno));
         return -1;
     }
 
-    if (!installed) {
-        file = fopen(DS_SESSION_BASHRC, "a");
+    if (installed)
+        return 0;
 
-        if (!file) {
-            ds_warn("[Session] cannot update /%s: %s",
-                    DS_SESSION_BASHRC, strerror(errno));
-            return -1;
-        }
+    file = fopen(path, "a");
 
-        /*
-         * BEFORE:
-         * Bash membuka shell tanpa session selector.
-         *
-         * AFTER:
-         * Source selector agar return kembali ke shell.
-         * Tidak menggunakan exec yang menggantikan Bash.
-         */
-        written = fputs(
-            "\n"
-            "# BEGIN DROIDSPACES SESSION SELECTOR\n"
-            "if [[ $- == *i* ]] && "
-            "[[ -n \"${WAYLAND_DISPLAY:-}\" ]] && "
-            "[[ -r /usr/local/bin/droidspaces-session ]]; then\n"
-            "    . /usr/local/bin/droidspaces-session\n"
-            "fi\n"
-            "# END DROIDSPACES SESSION SELECTOR\n",
-            file
-        );
-
-        closed = fclose(file);
-
-        if (written == EOF || closed != 0)
-            return -1;
+    if (!file) {
+        ds_warn("[Session] Cannot update /%s: %s",
+                path, strerror(errno));
+        return -1;
     }
 
-    if (stat(DS_SESSION_SCRIPT, &st) < 0)
+    /*
+     * Hook dapat dipasang pada bash.bashrc dan profile.
+     *
+     * CONTEXT:
+     * Jangan menggantikan shell menggunakan exec.
+     */
+    int written = fputs(
+        "\n"
+        "# BEGIN DROIDSPACES SESSION SELECTOR\n"
+        "if [ -n \"${BASH_VERSION:-}\" ]; then\n"
+        "    if [[ $- == *i* ]] && "
+        "[[ -n \"${WAYLAND_DISPLAY:-}\" ]] && "
+        "[[ -r /usr/local/bin/droidspaces-session ]]; then\n"
+        "        . /usr/local/bin/droidspaces-session\n"
+        "    fi\n"
+        "fi\n"
+        "# END DROIDSPACES SESSION SELECTOR\n",
+        file
+    );
+
+    int closed = fclose(file);
+
+    if (written == EOF || closed != 0) {
+        ds_warn("[Session] Failed writing /%s", path);
+        return -1;
+    }
+
+    ds_log("[Session] Installed hook: /%s", path);
+
+    return 0;
+}
+
+/*
+ * Install session selector into persistent guest rootfs.
+ *
+ * CONTEXT NOTE:
+ * Called before pivot_root(), with cwd inside guest rootfs.
+ */
+int ds_setup_session(void)
+{
+    FILE *file;
+
+    if (mkdir_p("usr/local/bin", 0755) < 0) {
+        ds_warn("[Session] mkdir failed: %s",
+                strerror(errno));
+        return -1;
+    }
+
+    file = fopen(DS_SESSION_SCRIPT, "w");
+
+    if (!file) {
+        ds_warn("[Session] Cannot write /%s: %s",
+                DS_SESSION_SCRIPT, strerror(errno));
+        return -1;
+    }
+
+    int written = fputs(ds_session_script, file);
+    int closed = fclose(file);
+
+    if (written == EOF || closed != 0) {
+        ds_warn("[Session] Failed writing selector");
+        return -1;
+    }
+
+    if (chmod(DS_SESSION_SCRIPT, 0755) < 0) {
+        ds_warn("[Session] chmod failed: %s",
+                strerror(errno));
+        return -1;
+    }
+
+    /*
+     * Login dan non-login Bash didukung.
+     */
+    if (ds_install_session_hook(DS_SESSION_BASHRC) < 0)
         return -1;
 
-    ds_log("[Session] universal Wayland selector installed");
-    ds_log("[Session] interactive Bash hook: /%s",
-           DS_SESSION_BASHRC);
+    if (ds_install_session_hook(DS_SESSION_PROFILE) < 0)
+        return -1;
+
+    ds_log("[Session] Universal Wayland selector installed");
+    ds_log("[Session] Launcher: /%s", DS_SESSION_SCRIPT);
+    ds_log("[Session] Bash hooks: /%s, /%s",
+           DS_SESSION_BASHRC, DS_SESSION_PROFILE);
 
     return 0;
 }
