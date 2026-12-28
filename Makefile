@@ -146,9 +146,8 @@ SRCS = $(SRC_DIR)/main.c \
        $(SRC_DIR)/daemon/client.c \
        $(SRC_DIR)/cli/check.c \
        $(SRC_DIR)/android/wayland.c \
-	     $(SRC_DIR)/android/session.c \
-	     $(SRC_DIR)/android/wayland_ime.c \
-
+	   $(SRC_DIR)/android/session.c \
+	   $(SRC_DIR)/android/wayland_ime.c \
        $(SRC_DIR)/android/anland/anland.c \
        $(SRC_DIR)/android/anland/display_daemon.c
 
