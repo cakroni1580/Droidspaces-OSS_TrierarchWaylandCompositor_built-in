@@ -24,16 +24,7 @@
 #include <errno.h>
 #include <sys/wait.h>
 
-#define DS_RENDERER_PREFS_XML \
-    "/data/data/com.droidspaces.app/shared_prefs/wayland_runtime_settings.xml"
-static char *ds_trim(char *str) {
-    while (*str && isspace((unsigned char)*str))
-        str++;
-    char *end = str + strlen(str);
-    while (end > str && isspace((unsigned char)end[-1]))
-        *--end = '\0';
-    return str;
-}
+
 #define DS_VIRGL_RUNTIME_SOURCE DS_APP_DST "/virgl-run"
 #define DS_VIRGL_RUNTIME_TARGET "run/wayland/socket"
 #define DS_VIRGL_VTEST_SOCKET_SOURCE DS_APP_DST "/wayland/runtime/tvgd.sock"
