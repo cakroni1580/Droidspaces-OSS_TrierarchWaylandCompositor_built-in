@@ -888,18 +888,22 @@ int ds_setup_wayland_socket(void) {
   if (ds_setup_plasma_menu() < 0)
       return -1;
     
-  if (ds_setup_session() < 0) {
-      ds_warn("[Wayland][Session] selector installation failed");
-      return -1;
-  }
-    
   if (use_shm) {
+
+      if (ds_cleanup_session() < 0) {
+          ds_warn("[Wayland][SHM][Session] selector cleanup failed");
+          return -1;
+      }
       /*
        * SHM menggunakan KWin nested dan drop-in.
        */
       if (ds_setup_wayland_ime() < 0)
           return -1;
   } else {
+      if (ds_setup_session() < 0) {
+          ds_warn("[Wayland][DMA-BUF][Session] selector installation failed");
+          return -1;
+      }
       /*
        * DMA-BUF menggunakan KWin standard.
        * Tidak memasang drop-in nested KWin.
