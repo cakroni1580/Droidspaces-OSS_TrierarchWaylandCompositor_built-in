@@ -262,6 +262,7 @@ fun ContainerConfigForm(
                 clearFocus()
                 onStateChange(state.copy(enableAnland = it, enableZygone = state.enableZygone && !it))
             }
+        )
         GroupDivider()
         val waylandAllowed = waylandCompositorEnabled &&
             !state.enableZygone &&
