@@ -145,8 +145,6 @@ void ds_monitor_run(struct ds_config *cfg, int sync_pipe_write) {
   safe_strncpy(asked_cpus, cfg->cpuset_cpus, sizeof(asked_cpus));
 
 reboot_loop:;
-  pid_t zygone_worker_pid = -1;
-  int zygone_started = 0;
   /* Close whatever is left of the previous cycle's pipes. The handshake
    * closes each end as it finishes with it, so normally nothing is. */
   close_and_forget(&cfg->net_ready_pipe[0]);
