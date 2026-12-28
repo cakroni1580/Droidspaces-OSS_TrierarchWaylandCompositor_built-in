@@ -664,22 +664,6 @@ reboot_loop:;
       if (since_ms >= 500) {
         last_tick = now;
         ds_virtualize_update(cfg);
-        if (!zygone_started &&
-            !halt_wanted &&
-            init_is_ours(cfg) &&
-            !ds_init_on_host_root(cfg->container_pid)) {
-
-            zygone_started = 1;
-
-            zygone_worker_pid =
-               ds_zygone_start_async(cfg->container_name);
-
-            write_monitor_debug_log(
-                cfg->container_name,
-                "[Zygone] start requested: worker=%d init=%d",
-                (int)zygone_worker_pid,
-                (int)cfg->container_pid);
-        }
 
         /* A gateway client whose gateway was not up yet is still unwired.
          * Look again every couple of seconds until the cable is in. */
