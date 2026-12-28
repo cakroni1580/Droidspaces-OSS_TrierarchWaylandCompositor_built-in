@@ -477,26 +477,29 @@ static int ds_link_ime_binary(const char *name, int required)
     char source[PATH_MAX];
     char target[PATH_MAX];
     char destination[PATH_MAX];
-    n = snprintf(target, sizeof(target),
-                 "/usr/local/lib/droidspaces/ime/%s",
-                 name);
+
+    int n = snprintf(source, sizeof(source),
+                     "%s/wayland/runtime/ime/%s",
+                     DS_APP_SRC, name);
     if (n < 0 || (size_t)n >= sizeof(source)) {
         errno = ENAMETOOLONG;
         return -1;
     }
+
     n = snprintf(target, sizeof(target),
-                 "/%s/wayland/runtime/ime/%s",
-                 DS_APP_DST, name);
+                 "/usr/local/lib/droidspaces/ime/%s", name);
     if (n < 0 || (size_t)n >= sizeof(target)) {
         errno = ENAMETOOLONG;
         return -1;
     }
+
     n = snprintf(destination, sizeof(destination),
                  "%s/%s", bin_dir, name);
     if (n < 0 || (size_t)n >= sizeof(destination)) {
         errno = ENAMETOOLONG;
         return -1;
     }
+
     struct stat st;
     if (stat(source, &st) < 0) {
         if (!required && errno == ENOENT) {
@@ -508,6 +511,7 @@ static int ds_link_ime_binary(const char *name, int required)
                 source, strerror(errno));
         return -1;
     }
+
     if (!S_ISREG(st.st_mode) ||
         !(st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH))) {
         ds_warn("[Wayland][IME] source is not an executable file: %s",
