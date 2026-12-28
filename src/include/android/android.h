@@ -77,7 +77,6 @@ int ds_setup_wayland_ime(void);
 void ds_wayland_env_restore(struct ds_config *cfg);
 void ds_wayland_env_save(FILE *f, struct ds_config *cfg);
 int ds_setup_session(void);
-int ds_setup_session(void);
 int ds_cleanup_session(void);
 int ds_zygone_setup_socket(const char *container_name);
 int ds_zygone_start(const char *container_name);
