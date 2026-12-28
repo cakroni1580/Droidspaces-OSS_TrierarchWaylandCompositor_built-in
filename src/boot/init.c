@@ -729,10 +729,7 @@ int internal_boot(struct ds_config *cfg) {
   }
 
   if (is_android() &&
-      cfg->wayland &&
-      !cfg->x11 &&
-      !cfg->anland &&
-      strcmp(cfg->compositor, "trierarch") == 0) {
+      cfg->wayland) {
 
       if (ds_start_dmabuf_device_report() < 0) {
           ds_warn("[Wayland][DMA-BUF] device report failed; "
