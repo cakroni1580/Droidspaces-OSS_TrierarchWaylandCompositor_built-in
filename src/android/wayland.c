@@ -477,9 +477,9 @@ static int ds_link_ime_binary(const char *name, int required)
     char source[PATH_MAX];
     char target[PATH_MAX];
     char destination[PATH_MAX];
-    int n = snprintf(source, sizeof(source),
-                     "%s/wayland/runtime/ime/%s",
-                     DS_APP_SRC, name);
+    n = snprintf(target, sizeof(target),
+                 "/usr/local/lib/droidspaces/ime/%s",
+                 name);
     if (n < 0 || (size_t)n >= sizeof(source)) {
         errno = ENAMETOOLONG;
         return -1;
@@ -563,9 +563,34 @@ static int ds_link_ime_binary(const char *name, int required)
 static int ds_setup_ime_runtime(void)
 {
     const char *buffer = getenv("TRIERARCH_BUFFER");
+    const char *src = DS_APP_SRC "/wayland/runtime/ime";
+    const char *dst = "usr/local/lib/droidspaces/ime";
+    struct stat st;
 
     if (!buffer)
         return -1;
+
+    /*
+     * CONTEXT NOTE:
+     * Dipanggil sebelum pivot_root().
+     * Bind mount di luar /run agar tetap tersedia
+     * setelah systemd memasang ulang runtime filesystem.
+     */
+    if (stat(src, &st) < 0 || !S_ISDIR(st.st_mode)) {
+        ds_warn("[Wayland][IME] runtime unavailable: %s", src);
+        return -1;
+    }
+
+    if (chmod(src, 0755) < 0 ||
+        mkdir_p(dst, 0755) < 0 ||
+        mount(src, dst, NULL, MS_BIND, NULL) < 0) {
+        ds_warn("[Wayland][IME] runtime bind failed: %s",
+                strerror(errno));
+        return -1;
+    }
+
+    ds_log("[Wayland][IME] runtime mounted: %s -> /%s",
+           src, dst);
 
     if (strcmp(buffer, "shm") == 0)
         return ds_link_ime_binary(DS_IME_BRIDGE_NAME, 1);
