@@ -220,6 +220,8 @@
     <string name="hardware_access_description">Full hardware access</string>
     <string name="gpu_access">GPU Access</string>
     <string name="gpu_access_description">Mirror GPU nodes into isolated /dev (no full hardware passthrough)</string>
+    <string name="enable_wayland">Configure Wayland</string>
+    <string name="enable_wayland_description">Bridge Wayland compositor socket into container (requires compositor in Droidspaces app)</string>
     <string name="wayland_compositor">Wayland Compositor</string>
     <string name="wayland_compositor_stopped">Disabled while Anland/termux:X11 is on, make sure wayland enabled on settings</string>
     <string name="wayland_open_display">Open Display</string>
