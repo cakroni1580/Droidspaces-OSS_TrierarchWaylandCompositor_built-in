@@ -922,7 +922,6 @@ void ds_wayland_env_restore(struct ds_config *cfg)
     if (!cfg ||
         !is_android() ||
         !cfg->wayland ||
-        cfg->x11 ||
         cfg->anland)
         return;
 
@@ -970,7 +969,6 @@ void ds_wayland_env_save(FILE *f, struct ds_config *cfg)
     if (!f || !cfg ||
         !is_android() ||
         !cfg->wayland ||
-        cfg->x11 ||
         cfg->anland)
         return;
 
