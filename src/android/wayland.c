@@ -887,7 +887,12 @@ int ds_setup_wayland_socket(void) {
 
   if (ds_setup_plasma_menu() < 0)
       return -1;
-
+    
+  if (ds_setup_session() < 0) {
+      ds_warn("[Wayland][Session] selector installation failed");
+      return -1;
+  }
+    
   if (use_shm) {
       /*
        * SHM menggunakan KWin nested dan drop-in.
