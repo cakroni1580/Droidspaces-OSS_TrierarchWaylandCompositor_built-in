@@ -101,21 +101,33 @@ On Android, a privileged container also gets `binder`, `hwbinder`, `vndbinder` a
 
 Hardware video codecs (`/dev/video*`) come along too. On a Linux host a privileged container gets every `/dev/video*` node, webcams and capture cards included; an unprivileged one gets only the codecs.
 
-### Configure Termux:X11
-
-`--x11`, key `enable_x11`. Android: starts the Termux:X11 server when the container starts, mounts its socket into the container, and sets `DISPLAY` for every login shell. Needs the Termux and Termux:X11 apps and the one-time setup in the [display guide](Graphics-and-Audio.md). Linux: mounts the host's X11 socket so GUI programs in the container open on your desktop.
-
 ### Anland Display
 
-`--anland`, key `enable_anland`. Android only. Starts the Anland display daemon for the container, so a Wayland compositor patched for Anland can show its desktop in the Anland app. Needs GPU Access or Hardware Access, a patched compositor in the container and the Anland app on the phone, and it replaces Termux:X11 rather than adding to it. The [Anland guide](Anland.md) walks through it.
+`--anland`, key `enable_anland`. Android only. Starts the Anland display daemon for the container, so a Wayland compositor patched for Anland can show its desktop in the Anland app. Needs GPU Access or Hardware Access, a patched compositor in the container and the Anland app on the phone, which needs Android 11 or newer. It cannot be on together with [Zygone Display](#zygone-display). The [Anland guide](Anland.md) walks through it.
 
-### Configure VirGL 3D Acceleration
+### Zygone Display
 
-`--virgl`, key `enable_virgl`. Android only. Starts the VirGL server in Termux alongside Termux:X11 and sets `GALLIUM_DRIVER=virpipe` in the container, so OpenGL programs render on the phone's GPU instead of in software. The right choice on Mali and PowerVR GPUs. On Qualcomm, Turnip inside the container with GPU Access is faster; the [display guide](Graphics-and-Audio.md) compares them.
+`--zygone`, key `enable_zygone`. Android only. Shows the container's desktop on the phone's own screen, through [Zygone](https://github.com/ravindu644/zygone), a separate root module. When the container starts, Zygone's folder, `/data/local/zygone/guest`, is mounted at `/run/zygone` in it, with the Wayland socket a desktop connects to and a pipe for sound. [Display, audio and desktop](Graphics-and-Audio.md) has what the container needs next.
 
-### Configure PulseAudio
+In the app the switch can be turned on when all of this holds, and the row says which part does not:
 
-`--pulse-audio`, key `enable_pulseaudio`. Android only. Starts a PulseAudio server in Termux, mounts its socket into the container and sets `PULSE_SERVER`, so anything that plays sound in the container comes out of the phone's speaker.
+- The phone runs Android 10 or newer.
+- The Zygone module is installed. Without it, **How to install Zygone** under the switch opens Zygone's install guide.
+- Zygone's daemon is running.
+
+A switch that is on can always be turned off. Turning it on turns **Anland Display** off, and the other way round.
+
+Any number of containers can have the switch on. Zygone shows one desktop at a time: the first one to connect keeps the screen until it is gone, and a desktop from another container is refused until then. [How Zygone works](https://github.com/ravindu644/zygone/blob/main/docs/USAGE.md#how-it-works) has the rule, and its [troubleshooting](https://github.com/ravindu644/zygone/blob/main/docs/TROUBLESHOOTING.md#the-screen) the line a refused desktop leaves in the log.
+
+The container boots even when it cannot have the screen, with a warning:
+
+- **No mount for that boot**: Zygone's folder is missing, or one of your own bind mounts puts something else at `/run/zygone`. The setting stays on.
+- **Zygone's daemon is not running**: the folder is mounted, and the desktop shows once the daemon is up.
+- **Anland Display is on too**, from the flags or an imported config: neither display starts until one is turned off.
+
+A bind mount of Zygone's folder at `/run/zygone` that you added yourself keeps working.
+
+With the switch on, `/run/droidspaces/container.config` inside the container has `enable_zygone=1` when this boot got the folder, and `0` when it did not.
 
 ## Resource limits
 
@@ -160,7 +172,11 @@ A custom bind whose source has other filesystems mounted underneath it logs a fa
 
 `--allow-sandboxing`, key `allow_sandboxing`. Off by default. Turn it on when something inside the container builds its own sandbox: rootless Docker or Podman, Flatpak, bwrap, Firefox, Chromium. They all create a user namespace and mount their own `/proc` inside it, and a stock container blocks both. It is also what lets Docker `exec` into, and run healthchecks in, a container whose process runs as a user other than root: root needs `CAP_SYS_PTRACE` to enter another user's process, and the container keeps it only with this toggle on. With the toggle on, user namespaces are allowed and the container gets the pristine `/proc` and read-only `/sys` instances the kernel requires for that, under `/run/droidspaces/`.
 
-The cost is that root in the container can reach the host's live sysctl tree through that pristine `/proc`, so this is a statement of trust in the container's root user. Needs `CONFIG_USER_NS`, reported by `droidspaces check` as **Sandboxing (user namespaces)**. [Docker inside a container](Cool-things-you-can-do.md#docker-inside-a-container) has the Docker setup.
+The cost is that root in the container can reach the host's live sysctl tree through that pristine `/proc`, so this is a statement of trust in the container's root user.
+
+On Android it is also a statement of trust in the container's first user. A privileged container shares the phone's user and group ids, and Android lets group `system`, id 1000, write to `/proc/sysrq-trigger`, which can reboot or crash the phone. 1000 is also the id most distributions give the first user you create, so a program running as that user, without root, can write to it as well: through `/run/droidspaces/proc`, or through a `/proc` it mounts in a user namespace of its own. An [unprivileged container](#unprivileged-container) has its own id range, so its user 1000 is not Android's `system`.
+
+Needs `CONFIG_USER_NS`, reported by `droidspaces check` as **Sandboxing (user namespaces)**. [Docker inside a container](Cool-things-you-can-do.md#docker-inside-a-container) has the Docker setup.
 
 ### Volatile Mode
 
@@ -192,6 +208,8 @@ Key `run_at_boot`, with `run_at_boot_priority`. App only. Starts the container w
 
 `--env=PATH`, key `env_file`. A file of `KEY=value` lines, one per line, `#` for comments. The variables are set for the container's init and for every `enter` and `run` session. The app edits the file for you.
 
+Inside, they are in `/run/droidspaces.env`, and login shells read them through `/etc/profile.d`. In `zsh`, `fish` or another shell that skips it, run `source /run/droidspaces.env` once after the container boots. Services that systemd starts do not get them.
+
 ### Bind Mounts
 
 `--bind=SRC:DEST[:ro][:owner[=UID]]`, key `bind_mounts`. Makes a host directory visible inside the container at `DEST`, read-only with `:ro` (`:rw`, the default, is accepted too). Repeat the flag or separate entries with commas. The destination must be an absolute path inside the container and cannot be `/`, and the source cannot be the host's `/`. A source that is missing at start is skipped with a warning rather than failing the boot. An option it does not know is refused.
@@ -217,10 +235,6 @@ The first line lets the container's `jellyfin` in now; the second makes every fi
 ### Custom Init Binary
 
 `--init=PATH`, key `custom_init`. The program to run as PID 1 instead of `/sbin/init`. For a distribution that keeps its init elsewhere, or to start a shell as PID 1 when debugging a rootfs that will not boot.
-
-### Termux:X11 Extra Flags and VirGL Extra Flags
-
-`--tx11-flags="..."`, key `tx11_extra_flags`, and `--virgl-flags="..."`, key `virgl_extra_flags`. Extra arguments for the Termux:X11 and VirGL servers Droidspaces starts. Shown in the app only when the matching toggle is on.
 
 ## Storage
 

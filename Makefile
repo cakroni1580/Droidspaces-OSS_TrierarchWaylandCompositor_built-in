@@ -130,7 +130,7 @@ SRCS = $(SRC_DIR)/main.c \
        $(SRC_DIR)/container/info.c \
        $(SRC_DIR)/container/restart.c \
        $(SRC_DIR)/android/helpers.c \
-	   $(SRC_DIR)/android/zygone.c \
+       $(SRC_DIR)/android/zygone.c \
        $(SRC_DIR)/status/collect.c \
        $(SRC_DIR)/status/show.c \
        $(SRC_DIR)/cli/options.c \
@@ -146,11 +146,13 @@ SRCS = $(SRC_DIR)/main.c \
        $(SRC_DIR)/daemon/client.c \
        $(SRC_DIR)/cli/check.c \
        $(SRC_DIR)/android/wayland.c \
-	   $(SRC_DIR)/android/session.c \
-	   $(SRC_DIR)/android/wayland_ime.c \
+	     $(SRC_DIR)/android/session.c \
+	     $(SRC_DIR)/android/wayland_ime.c \
+
        $(SRC_DIR)/android/anland/anland.c \
        $(SRC_DIR)/android/anland/display_daemon.c
 
+# Hardened warning set, all warnings are errors
 # Debian's gcc compiles for PIE unless told not to, and -no-pie only reaches the link:
 # a static binary gains nothing from it and comes out larger, most of all on x86
 CFLAGS  = -Wall -Wextra -Wpedantic -Werror -O2 -flto=auto -std=gnu99 -I$(SRC_DIR)/include -fno-pie -pthread

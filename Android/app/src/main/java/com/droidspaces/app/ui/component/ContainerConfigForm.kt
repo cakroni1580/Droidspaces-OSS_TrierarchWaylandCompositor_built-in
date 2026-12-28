@@ -1,5 +1,8 @@
 package com.droidspaces.app.ui.component
 
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import kotlin.math.roundToInt
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -12,7 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AutoDelete
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Code
@@ -24,7 +27,6 @@ import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GppMaybe
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.NetworkCheck
@@ -49,11 +51,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -65,6 +67,7 @@ import com.droidspaces.app.ui.theme.DsIcons
 import com.droidspaces.app.ui.theme.JetBrainsMono
 import com.droidspaces.app.ui.util.FocusUtils
 import com.droidspaces.app.ui.util.rememberClearFocus
+import com.droidspaces.app.util.Constants
 import com.droidspaces.app.util.ContainerConfigState
 import com.droidspaces.app.util.ContainerInfo
 import com.droidspaces.app.util.GatewayErrors
@@ -73,6 +76,7 @@ import com.droidspaces.app.util.MacvlanErrors
 import com.droidspaces.app.util.ResourceLimits
 import com.droidspaces.app.util.ValidationUtils
 import com.droidspaces.app.util.PreferencesManager
+import kotlinx.coroutines.launch
 
 /**
  * The root of the container config screen: one group per section, switches
@@ -107,12 +111,21 @@ fun ContainerConfigForm(
     val caps by HostCapabilities.state.collectAsState()
     // Null until the first check --json lands or the cache loads; nothing is greyed out before then.
     fun ok(key: String) = caps?.has(key) ?: true
-    // The user leaves to install Termux from the store and comes straight back.
-    LifecycleResumeEffect(Unit) { HostCapabilities.refreshApps(context); onPauseOrDispose {} }
-    val termux = ok("termux")
-    val tx11 = termux && ok("termux_x11")
-    val anland = ok("anland")
+    // The user leaves to install Anland and comes straight back. Zygone's daemon can stop
+    // and start within a boot, which the cached check --json does not see, so it is run again.
+    val scope = rememberCoroutineScope()
+    LifecycleResumeEffect(Unit) {
+        HostCapabilities.refreshApps(context)
+        scope.launch { HostCapabilities.refresh(context) }
+        onPauseOrDispose {}
+    }
+    // The Anland 5.x app has minSdk 30, so below Android 11 there is nothing to install.
+    val anlandOs = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    val anland = anlandOs && ok("anland")
     val gpu = state.enableHwAccess || state.enableGpuMode
+    val zygoneOs = ok("zygone_os")
+    val zygoneModule = ok("zygone")
+    val zygoneDaemon = ok("zygone_daemon")
 
     val isSeccompDisabled = seccompOff(state.privileged)
     val usernsSupported = ok("user_ns")
@@ -234,35 +247,24 @@ fun ContainerConfigForm(
         )
         GroupDivider()
         SwitchItem(
-            painter = painterResource(R.drawable.ic_x11),
-            title = context.getString(R.string.termux_x11),
-            summary = when {
-                !tx11 -> context.getString(R.string.termux_x11_not_installed)
-                state.enableAnland -> context.getString(R.string.anland_replaces_x11)
-                else -> context.getString(R.string.termux_x11_description)
-            },
-            checked = state.enableTermuxX11,
-            enabled = tx11 && !state.enableAnland,
-            onCheckedChange = { clearFocus(); onStateChange(state.copy(enableTermuxX11 = it, enableAnland = state.enableAnland && !it)) }
-        )
-        GroupDivider()
-        SwitchItem(
             icon = Icons.Default.DesktopWindows,
             title = context.getString(R.string.enable_anland),
             summary = when {
+                !anlandOs -> context.getString(R.string.anland_needs_android_11)
                 !anland -> context.getString(R.string.anland_not_installed)
                 !gpu -> context.getString(R.string.anland_needs_gpu)
-                state.enableTermuxX11 -> context.getString(R.string.x11_replaces_anland)
                 else -> context.getString(R.string.enable_anland_description)
             },
             checked = state.enableAnland,
-            enabled = anland && gpu && !state.enableTermuxX11,
-            // The two display paths set conflicting services and variables.
-            onCheckedChange = { clearFocus(); onStateChange(state.copy(enableAnland = it, enableTermuxX11 = state.enableTermuxX11 && !it)) }
-        )
+            enabled = anland && gpu,
+            // A container has one display path, so each of the two switches turns the other off.
+            onCheckedChange = {
+                clearFocus()
+                onStateChange(state.copy(enableAnland = it, enableZygone = state.enableZygone && !it))
+            }
         GroupDivider()
         val waylandAllowed = waylandCompositorEnabled &&
-            !state.enableTermuxX11 &&
+            !state.enableZygone &&
             !state.enableAnland
 
         // AFTER
@@ -272,7 +274,7 @@ fun ContainerConfigForm(
             summary = when {
                 !waylandCompositorEnabled ->
                     context.getString(R.string.wayland_compositor_stopped)
-                state.enableTermuxX11 || state.enableAnland ->
+                state.enableZygone || state.enableAnland ->
                     context.getString(R.string.enable_wayland_description)
                 else ->
                     context.getString(R.string.enable_wayland_description)
@@ -347,14 +349,36 @@ fun ContainerConfigForm(
         )
         GroupDivider()
         SwitchItem(
-            icon = Icons.AutoMirrored.Filled.VolumeUp,
-            title = context.getString(R.string.enable_pulseaudio),
-            summary = if (termux) context.getString(R.string.enable_pulseaudio_description)
-                else context.getString(R.string.termux_not_installed),
-            checked = state.enablePulseaudio,
-            enabled = termux,
-            onCheckedChange = { clearFocus(); onStateChange(state.copy(enablePulseaudio = it)) }
+            icon = DsIcons.Zygone,
+            title = context.getString(R.string.enable_zygone),
+            summary = when {
+                !zygoneOs -> context.getString(R.string.zygone_needs_android_10)
+                !zygoneModule -> context.getString(R.string.zygone_not_installed)
+                !zygoneDaemon -> context.getString(R.string.zygone_daemon_down)
+                else -> context.getString(R.string.enable_zygone_description)
+            },
+            checked = state.enableZygone,
+            // One that is on can always be turned off. A stopped daemon is not this
+            // config's to correct, so coerce() leaves it on. Other containers are not asked:
+            // any number can have the switch, and Zygone shows the first desktop that connects.
+            enabled = state.enableZygone || (zygoneOs && zygoneModule && zygoneDaemon),
+            onCheckedChange = {
+                clearFocus()
+                onStateChange(state.copy(enableZygone = it, enableAnland = state.enableAnland && !it))
+            }
         )
+        // A NavRow that leaves the app, where DESIGN.md has it open a page: the form has no
+        // link row, and the greyed switch above needs somewhere to send the user. It says so
+        // with the open-in-new mark and no chevron.
+        if (zygoneOs && !zygoneModule) {
+            NavRow(
+                icon = Icons.AutoMirrored.Filled.OpenInNew,
+                title = context.getString(R.string.zygone_install_guide),
+                chevron = false,
+                // No browser at all on a locked-down profile: the tap does nothing rather than crash.
+                onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Constants.ZYGONE_INSTALL_DOC_URL))) } }
+            )
+        }
     }
 
     GroupHeader(context.getString(R.string.cat_resource_limits))
@@ -622,22 +646,6 @@ fun ContainerConfigForm(
                     leadingIcon = Icons.Default.Terminal,
                     keyboardType = KeyboardType.Uri
                 )
-                AnimatedVisibility(visible = state.enableTermuxX11) {
-                    MonoField(
-                        value = state.tx11ExtraFlags,
-                        onValueChange = { onStateChange(state.copy(tx11ExtraFlags = it)) },
-                        label = context.getString(R.string.tx11_extra_flags_label),
-                        placeholder = context.getString(R.string.tx11_extra_flags_placeholder)
-                    )
-                }
-                AnimatedVisibility(visible = state.enableVirgl) {
-                    MonoField(
-                        value = state.virglExtraFlags,
-                        onValueChange = { onStateChange(state.copy(virglExtraFlags = it)) },
-                        label = context.getString(R.string.virgl_extra_flags_label),
-                        placeholder = context.getString(R.string.virgl_extra_flags_placeholder)
-                    )
-                }
             }
         }
     }

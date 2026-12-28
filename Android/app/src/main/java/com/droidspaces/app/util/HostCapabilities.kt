@@ -1,6 +1,7 @@
 package com.droidspaces.app.util
 
 import android.content.Context
+import android.os.Build
 import android.util.Log
 import com.droidspaces.app.R
 import com.topjohnwu.superuser.Shell
@@ -8,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -67,22 +69,24 @@ data class HostCapabilities(
             else -> "none"
         }
         val hwAccess = s.enableHwAccess && has("devtmpfs")
-        // Anland needs the GPU nodes and takes the display path Termux:X11 would use.
-        val anland = s.enableAnland && has("anland") && (hwAccess || s.enableGpuMode)
+        // The Android version is the one thing about Zygone that never changes on a phone.
+        // A missing module or a stopped daemon is left alone: the backend skips the mount then.
+        val zygone = s.enableZygone && has("zygone_os")
         return s.copy(
             netMode = mode,
             enableHwAccess = hwAccess,
             volatileMode = s.volatileMode && has("overlayfs"),
             allowSandboxing = s.allowSandboxing && has("user_ns"),
             forceCgroupv1 = s.forceCgroupv1 && has("cgroup2"),
-            enableAnland = anland,
-            enableTermuxX11 = s.enableTermuxX11 && !anland && has("termux") && has("termux_x11"),
             enableWayland = waylandCompositorEnabled &&
                  s.enableWayland &&
-                 !anland &&
-                 !(s.enableTermuxX11 && has("termux") && has("termux_x11")),
-            enableVirgl = s.enableVirgl && has("termux"),
-            enablePulseaudio = s.enablePulseaudio && has("termux"),
+                 !zygone &&
+                 !(s.enableAnland && has("anland")),
+            // Anland needs the GPU nodes. A config that came with Anland and Zygone both on
+            // keeps both: which one was meant is the user's to say, and the backend starts
+            // neither until they do.
+            enableAnland = s.enableAnland && has("anland") && (hwAccess || s.enableGpuMode),
+            enableZygone = zygone,
             disableIPv6 = s.disableIPv6 || (mode == "nat" && !has("ipv6_nat"))
         )
     }
@@ -165,22 +169,23 @@ data class HostCapabilities(
         private fun bootId(): String = appBootId().ifEmpty { rootBootId() }
 
         /**
-         * The backend never knows about these two apps, so the app folds them into the
-         * same flag map and the form, [coerce] and the installer gate on them like any
-         * kernel feature. Never cached: a store install must show up on the next look.
+         * The backend never knows about the Anland app, so the app folds it into the
+         * same flag map and the form, [coerce] and the installer gate on it like any
+         * kernel feature. Never cached: a new install must show up on the next look.
          */
         private fun appFlags(context: Context) = mapOf(
-            "termux" to installed(context, "com.termux"),
-            "termux_x11" to installed(context, "com.termux.x11"),
-            "anland" to installed(context, "com.anland.consumer")
+            // The Anland 5.x app has minSdk 30. Asked here, so the form and coerce() agree.
+            "anland" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && installed(context, "com.anland.consumer")),
+            // Zygone's daemon does not start below Android 10.
+            "zygone_os" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
         )
 
         private fun installed(context: Context, pkg: String) =
             try { context.packageManager.getPackageInfo(pkg, 0); true } catch (e: Exception) { false }
 
-        /** Re-reads only the app flags. For a screen that resumes after the user visited the store. */
+        /** Re-reads only the app flags. For a screen that resumes after the user installed the app. */
         fun refreshApps(context: Context) {
-            _state.value = _state.value?.let { it.copy(flags = it.flags + appFlags(context)) }
+            _state.update { it?.copy(flags = it.flags + appFlags(context)) }
         }
 
         private fun parse(context: Context, json: String): HostCapabilities? = try {

@@ -141,37 +141,12 @@ int ds_config_load_file(FILE *f, struct ds_config *cfg) {
       cfg->hw_access = parse_bool(val);
     } else if (strcmp(key, "enable_gpu_mode") == 0) {
       cfg->gpu_mode = parse_bool(val);
-    } else if (strcmp(key, "enable_x11") == 0 ||
-               strcmp(key, "enable_termux_x11") == 0) { /* old key */
-      cfg->x11 = parse_bool(val);
-    } else if (strcmp(key, "tx11_extra_flags") == 0) {
-      free(cfg->tx11_extra_flags);
-      cfg->tx11_extra_flags = val[0] ? strdup(val) : NULL;
-    } else if (strcmp(key, "enable_virgl") == 0) {
-      cfg->virgl = parse_bool(val);
-    } else if (strcmp(key, "virgl_extra_flags") == 0) {
-      free(cfg->virgl_extra_flags);
-      cfg->virgl_extra_flags = val[0] ? strdup(val) : NULL;
-    } else if (strcmp(key, "enable_pulseaudio") == 0) {
-      cfg->pulseaudio = parse_bool(val);
     } else if (strcmp(key, "enable_anland") == 0) {
       cfg->anland = parse_bool(val);
     } else if (strcmp(key, "enable_wayland") == 0) {
       cfg->wayland = parse_bool(val);
-      } else if (strcmp(key, "compositor") == 0) {
-      /* Accept only supported compositor identifiers.
-       * Invalid or empty values fall back to Trierarch. */
-      if (strcasecmp(val, "trierarch") == 0) {
-        safe_strncpy(cfg->compositor, "trierarch",
-                     sizeof(cfg->compositor));
-      } else if (strcasecmp(val, "zygone") == 0) {
-        safe_strncpy(cfg->compositor, "zygone",
-                     sizeof(cfg->compositor));
-      } else {
-        safe_strncpy(cfg->compositor, "trierarch",
-                     sizeof(cfg->compositor));
-        ds_warn("config: invalid compositor '%s', using trierarch", val);
-      }
+    } else if (strcmp(key, "enable_zygone") == 0) {
+      cfg->zygone = parse_bool(val);
     } else if (strcmp(key, "selinux_permissive") == 0) {
       cfg->selinux_permissive = parse_bool(val);
     } else if (strcmp(key, "allow_sandboxing") == 0 ||

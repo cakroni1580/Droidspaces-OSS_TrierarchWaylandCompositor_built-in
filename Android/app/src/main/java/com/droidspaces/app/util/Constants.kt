@@ -36,6 +36,9 @@ object Constants {
     const val KEY_WAYLAND_COMPOSITOR_ENABLED = "wayland_compositor_enabled"
     const val KEY_TREAT_AS_64BIT = "treat_as_64bit"
     
+    // Zygone is a separate root module. The backend makes its mount.
+    const val ZYGONE_INSTALL_DOC_URL = "https://github.com/ravindu644/zygone/blob/main/docs/INSTALL.md"
+
     // Minimum storage requirements
     const val MIN_STORAGE_GB = 4
 

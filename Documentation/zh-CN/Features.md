@@ -82,21 +82,34 @@ keywords: droidspaces, settings, features, network, mode, hardware, access, gpu,
 
 已知支持的 GPU 系列：Intel、AMD 和多数 ARM SoC 上的 Mesa DRI 渲染节点，高通 Adreno（`kgsl`），ARM Mali，NVIDIA，PowerVR，以及这些驱动所需的 DMA heap。
 
-### 配置 Termux:X11
-
-`--x11`，键 `enable_x11`。Android：容器启动时启动 Termux:X11 服务，把它的 socket 挂载进容器，并为每个登录 shell 设置 `DISPLAY`。需要 Termux 和 Termux:X11 两个应用，以及[显示指南](./Graphics-and-Audio.md)里的一次性设置。Linux：挂载宿主机的 X11 socket，让容器内的图形程序显示在你的桌面上。
-
 ### Anland 显示
 
-`--anland`，键 `enable_anland`。仅限 Android。为容器启动 Anland 显示守护进程，这样为 Anland 打过补丁的 Wayland 合成器就能把桌面显示在 Anland 应用里。需要 GPU 访问、容器内打过补丁的合成器，以及手机上的 Anland 应用；它会取代 Termux:X11，而不是叠加。[Anland 指南](./Anland.md)有完整步骤。
+`--anland`，键 `enable_anland`。仅限 Android。为容器启动 Anland 显示守护进程，这样为 Anland 打过补丁的 Wayland 合成器就能把桌面显示在 Anland 应用里。需要 GPU 访问、容器内打过补丁的合成器，以及手机上的 Anland 应用，该应用需要 Android 11 或更新版本。它不能与 [Zygone 显示](#zygone-display)同时开启。[Anland 指南](./Anland.md)有完整步骤。
 
-### 配置 VirGL 3D 加速
+<a id="zygone-display"></a>
 
-`--virgl`，键 `enable_virgl`。仅限 Android。在 Termux 中与 Termux:X11 一起启动 VirGL 服务，并在容器内设置 `GALLIUM_DRIVER=virpipe`，让 OpenGL 程序在手机的 GPU 上渲染，而不是用软件渲染。这是 Mali 和 PowerVR GPU 上的正确选择。在高通设备上，容器内配合 GPU 访问使用 Turnip 更快；[显示指南](./Graphics-and-Audio.md)对两者做了对比。
+### Zygone 显示
 
-### 配置 PulseAudio
+`--zygone`，键 `enable_zygone`。仅限 Android。通过独立的 root 模块 [Zygone](https://github.com/ravindu644/zygone)，把容器的桌面显示在手机自己的屏幕上。容器启动时，Zygone 的文件夹 `/data/local/zygone/guest` 会挂载到容器内的 `/run/zygone`，里面有供桌面连接的 Wayland 套接字和声音管道。容器接下来需要什么，见[显示、音频与桌面](./Graphics-and-Audio.md)。
 
-`--pulse-audio`，键 `enable_pulseaudio`。仅限 Android。在 Termux 中启动 PulseAudio 服务，把它的 socket 挂载进容器并设置 `PULSE_SERVER`，让容器内任何播放声音的程序都从手机扬声器出声。
+在 App 中，只有满足以下全部条件才能打开这个开关，这一行会说明缺的是哪一项：
+
+- 手机运行 Android 10 或更新版本。
+- 已安装 Zygone 模块。没有安装时，开关下方的 **How to install Zygone** 会打开 Zygone 的安装指南。
+- Zygone 的守护进程正在运行。
+- 没有其他已安装的容器打开了这个开关，或把 Zygone 的文件夹绑定到 `/run/zygone`。
+
+已经打开的开关随时可以关闭。打开它会关闭 **Anland 显示**，反过来也一样。
+
+容器得不到屏幕时也会照常启动，并给出警告：
+
+- **这次启动不挂载**：Zygone 的文件夹不存在、另一个正在运行的容器拥有屏幕，或者你自己的某个 bind 挂载把别的东西放在了 `/run/zygone`。设置保持开启。
+- **Zygone 的守护进程没有运行**：文件夹照样挂载，守护进程起来后桌面就会显示。
+- **Anland 显示也开启了**（来自命令行参数或导入的配置）：两个显示都不启动，直到关闭其中一个。
+
+你自己添加的、把 Zygone 文件夹绑定到 `/run/zygone` 的挂载照常工作。
+
+开关打开时，如果这次启动得到了该文件夹，容器内的 `/run/droidspaces/container.config` 中有 `enable_zygone=1`，没有得到时则为 `0`。
 
 ## 资源限制
 
@@ -155,6 +168,8 @@ keywords: droidspaces, settings, features, network, mode, hardware, access, gpu,
 
 `--env=PATH`，键 `env_file`。一个由 `KEY=value` 行组成的文件，每行一个，`#` 开头为注释。这些变量会为容器的 init 以及每个 `enter` 和 `run` 会话设置。App 会替你编辑该文件。
 
+在容器内，它们位于 `/run/droidspaces.env`，登录 shell 通过 `/etc/profile.d` 读取。在 `zsh`、`fish` 或其他跳过它的 shell 中，容器启动后执行一次 `source /run/droidspaces.env`。由 systemd 启动的服务拿不到这些变量。
+
 ### Bind 挂载
 
 `--bind=SRC:DEST[:ro]`，键 `bind_mounts`。让宿主机的目录在容器内 `DEST` 处可见，加 `:ro` 则为只读。可以重复该参数，或用逗号分隔多个条目。目标必须是容器内的绝对路径，且不能是 `/`。启动时缺失的源会被跳过并给出警告，而不是让启动失败。
@@ -162,10 +177,6 @@ keywords: droidspaces, settings, features, network, mode, hardware, access, gpu,
 ### 自定义 init 二进制
 
 `--init=PATH`，键 `custom_init`。用来代替 `/sbin/init` 作为 PID 1 运行的程序。适用于 init 放在别处的发行版，或在调试无法启动的 rootfs 时以 shell 作为 PID 1 启动。
-
-### Termux:X11 额外参数与 VirGL 额外参数
-
-`--tx11-flags="..."`，键 `tx11_extra_flags`；`--virgl-flags="..."`，键 `virgl_extra_flags`。传给 Droidspaces 启动的 Termux:X11 和 VirGL 服务的额外参数。只有在对应开关打开时，App 才会显示它们。
 
 ## 存储
 

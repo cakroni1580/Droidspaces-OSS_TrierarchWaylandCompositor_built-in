@@ -176,7 +176,7 @@ droidspaces version    # the version, for example v7.2.0
 
 ## Flags
 
-Each flag that configures the container is saved in its config file on `start`, so it only has to be given once. [Container settings](Features.md) explains what each one does and when to use it; this table is the syntax. Old spellings still work: `--termux-x11` for `--x11` and `--allow-userns` for `--allow-sandboxing`.
+Each flag that configures the container is saved in its config file on `start`, so it only has to be given once. [Container settings](Features.md) explains what each one does and when to use it; this table is the syntax. The old spelling `--allow-userns` still works for `--allow-sandboxing`.
 
 **General**
 
@@ -213,10 +213,8 @@ Each flag that configures the container is saved in its config file on `start`, 
 | `-H`, `--hw-access` | | `enable_hw_access` |
 | `--allow-vts` | with `--hw-access`, leave the host's `tty1` to `tty6` visible | `allow_vts` |
 | `--gpu` | | `enable_gpu_mode` |
-| `-X`, `--x11` | | `enable_x11` |
 | `--anland` | Android only, Wayland desktop through the Anland app | `enable_anland` |
-| `--virgl` | Android only | `enable_virgl` |
-| `--pulse-audio` | Android only | `enable_pulseaudio` |
+| `--zygone` | Android only, a desktop on the phone's screen through the Zygone module | `enable_zygone` |
 
 **Resource limits**
 
@@ -246,8 +244,6 @@ Each flag that configures the container is saved in its config file on `start`, 
 | `-E`, `--env` | file of `KEY=value` lines, read again on every start, `enter` and `run`; a path with a `.` or `..` component is refused | `env_file` |
 | `-B`, `--bind`, `--bind-mount` | `SRC:DEST[:ro][:owner[=UID]]`, repeatable or comma-separated; a saved `SRC:DEST` given again takes the new options or their absence; `:owner` [maps the folder's owner](Features.md#bind-mounts) in an unprivileged container | `bind_mounts` |
 | `--init` | absolute path of the init binary, no spaces, default `/sbin/init` | `custom_init` |
-| `--tx11-flags` | Android only, extra arguments for Termux:X11 | `tx11_extra_flags` |
-| `--virgl-flags` | Android only, extra arguments for the VirGL server | `virgl_extra_flags` |
 | `-f`, `--foreground` | attach your terminal to the container's console; Ctrl+Alt+Q stops the container. A start without a terminal turns it off | `foreground` |
 | `--reset` | reset the config to defaults, keeping name, rootfs and `--unprivileged` | |
 
@@ -289,13 +285,13 @@ Every JSON output is one flat object on one line, with strings and integers only
 ```
 
 - `total`: the containers in the workspace, running or not. `ram_total_kb`: the host's memory.
-- `running`: one object per running container, with `name`, `pid`, `os` (the `PRETTY_NAME` from its `os-release`), `hostname`, `ip` and `ip6` (its addresses, comma-separated, without loopback and IPv6 link-local), `anland_sock`, `x11`, `uptime_sec`, `uptime` (as text), `ram_used_kb`, `cpu_permill` (its share of the host's CPU over 250 ms, 0 to 1000), `ram_limit_kb`, `cpu_limit_permill` (the share of the host's online CPUs it may use: its CPU limit or the cores its init may run on, such as a pin, whichever is less, 0 when that is all of them) and `swap_allowed`.
+- `running`: one object per running container, with `name`, `pid`, `os` (the `PRETTY_NAME` from its `os-release`), `hostname`, `ip` and `ip6` (its addresses, comma-separated, without loopback and IPv6 link-local), `anland_sock`, `uptime_sec`, `uptime` (as text), `ram_used_kb`, `cpu_permill` (its share of the host's CPU over 250 ms, 0 to 1000), `ram_limit_kb`, `cpu_limit_permill` (the share of the host's online CPUs it may use: its CPU limit or the cores its init may run on, such as a pin, whichever is less, 0 when that is all of them) and `swap_allowed`.
 
 **`info --json`** has one container's keys from `running` above, plus:
 
 - `host_platform` (`Android` or `Linux`), `host_arch`, `ram_total_kb`.
 - `networking_mode` (`NAT`, `host`, `none`, `gateway` or `macvlan`), then by mode: `nat_ip` and `upstream_interfaces`; `gateway_container`, `gateway_net`, `gateway_bridge` and `gateway_iface`; or `macvlan_parent` and `macvlan_mode`.
-- `disable_ipv6`, `hw_access` (`full`, `GPU` or `none`), and on Android `android_storage`, `tx11_flags`, `virgl`, `virgl_flags`, `pulseaudio` and `anland`.
+- `disable_ipv6`, `hw_access` (`full`, `GPU` or `none`), and on Android `android_storage`, `anland` and `zygone`. For a running container `zygone` is `1` only when that boot got Zygone's folder.
 - `selinux` (`Permissive` or `Enforcing`) on a host with SELinux.
 - `volatile_mode`, `unprivileged`, `force_cgroup_v1`, `memory_limit` (bytes), `cpu_quota`, `cpu_period`, `cpuset_cpus` (the CPUs a pinned container runs on, empty when it is not pinned), `pids_limit`, `sandboxing_allowed`, `vts_allowed`, `foreground_mode`, `dns_servers`, `port_forwards`, `privileged_mode` (when set), `bind_mount_count`, `env_var_count`.
 
@@ -307,7 +303,7 @@ Keys that do not apply are left out, and the limits are read from the container'
 {"root":0,"kernel_version":1,"pid_ns":0,"mnt_ns":0, ... ,"user_ns":1,"version":"7.2.0","requirements_met":0}
 ```
 
-One key per probe: `root`, `kernel_version`, `pid_ns`, `mnt_ns`, `uts_ns`, `ipc_ns`, `pivot_root`, `procfs`, `sysfs`, `seccomp` are required; `epoll`, `signalfd`, `pty`, `devpts`, `loop`, `ext4`, `cgroup2`, `cgroup_ns`, `mount_api`, `devtmpfs` are recommended; `fuse`, `tun`, `overlayfs`, `net_ns`, `bridge`, `veth`, `macvlan`, `ipv6_nat`, `memory_limit`, `swap_limit`, `cpu_limit`, `cpu_accounting`, `pids_limit`, `cpu_pinning`, `user_ns` are optional. `requirements_met` is `1` when every required probe passed.
+One key per probe: `root`, `kernel_version`, `pid_ns`, `mnt_ns`, `uts_ns`, `ipc_ns`, `pivot_root`, `procfs`, `sysfs`, `seccomp` are required; `epoll`, `signalfd`, `pty`, `devpts`, `loop`, `ext4`, `cgroup2`, `cgroup_ns`, `mount_api`, `devtmpfs` are recommended; `fuse`, `tun`, `overlayfs`, `net_ns`, `bridge`, `veth`, `macvlan`, `ipv6_nat`, `memory_limit`, `swap_limit`, `cpu_limit`, `cpu_accounting`, `pids_limit`, `cpu_pinning`, `user_ns` are optional. `requirements_met` is `1` when every required probe passed. On Android there are two more, which are not kernel probes: `zygone` is `1` with the Zygone module installed, and `zygone_daemon` is `1` while its daemon serves the screen.
 
 ## Examples
 

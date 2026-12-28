@@ -42,7 +42,7 @@ Open the **Containers** tab and tap **+**. You get two choices.
 
 ### From the repository
 
-**Repository** opens a list of distributions built for Droidspaces, filtered to your device's architecture. Ubuntu, Debian, Fedora, Arch, Alpine, OpenWrt and others are there, and some come with a desktop environment already wired up.
+**Repository** opens a list of distributions built for Droidspaces, filtered to your device's architecture. Ubuntu, Debian, Fedora, Arch, Alpine, OpenWrt and others are there, and the XFCE and bspwm images come with a desktop that is set up for [Zygone](#optional-a-desktop-on-the-phones-screen).
 
 1. Pick a distribution and tap **Download**. The file goes to your Downloads folder, and a notification tells you when it is done.
 2. Tap **Install** on the same card.
@@ -63,7 +63,7 @@ Both paths end in the same wizard.
 4. **Storage**: leave **Use Sparse Image** on. The rootfs then lives in a single ext4 image file, which is more reliable on Android's storage than a directory. The size you pick is the maximum; the file only grows as the container uses space. **Choose a folder** puts the image on an SD card or USB drive instead of internal storage.
 5. **Installation Summary**: check it and tap **Install Container**.
 
-The app validates the archive, extracts it and applies a set of fixes that every container needs on Android, such as the network groups Android requires for socket access and a journald configuration that does not fill the phone with kernel logs. Installing takes one to a few minutes depending on the distribution.
+The app validates the archive, extracts it and applies a set of fixes that every container needs on Android, such as the network groups Android requires for socket access and a journald configuration that does not fill the phone with kernel logs. A rootfs that is still on UTC gets the phone's timezone. Installing takes one to a few minutes depending on the distribution.
 
 ## Step 3: Start it and get a shell
 
@@ -74,6 +74,10 @@ The app validates the archive, extracts it and applies a set of fixes that every
 The terminal keeps running in the background when you leave the screen, so you can come back to the same session later.
 
 If you prefer Termux or another terminal app, tap the container's card on the **Panel** tab to open its details, pick a user under **Available Users** and tap **Copy login**. Paste the command into a root shell.
+
+## Optional: a desktop on the phone's screen
+
+[Zygone](https://github.com/ravindu644/zygone), a separate root module for Android 10 and newer, puts a container's desktop on the phone's screen. [A desktop on the phone's screen](Cool-things-you-can-do.md#a-desktop-on-the-phones-screen) has the steps.
 
 ## Checking requirements later
 

@@ -15,7 +15,7 @@ Droidspaces runs full Linux distributions as containers on a rooted Android phon
 
 - **A real Linux system, not a chroot, not PRoot, not a virtual machine.** Ubuntu, Debian, Fedora, Arch, Alpine, NixOS, OpenWrt and more boot with their own init as PID 1. Services, timers, `reboot` from inside the container, all of it works.
 - **Networking that works out of the box.** NAT mode gives every container its own address and internet, with no setup. Gateway mode routes containers through a router container such as OpenWrt, and macvlan puts one straight on your wired LAN.
-- **A desktop on your phone.** Anland or Termux:X11 for the display, VirGL or Qualcomm's Turnip for the GPU, and PulseAudio for sound. The display, VirGL and sound servers start with the container.
+- **A desktop on your phone.** With [Zygone](https://github.com/ravindu644/zygone), a separate root module, a container's desktop comes up on the phone's own screen, with touch, sound and the phone's GPU. [Anland](Documentation/Anland.md) is the other way, through its app.
 - **Containers inside containers.** Docker and Podman run inside a container, and **Allow Sandboxing** lets rootless Docker and Podman, Flatpak and bwrap build their own sandboxes too.
 - **Root inside does not have to be root outside.** An [unprivileged container](Documentation/Features.md#unprivileged-container) runs in a user namespace, so its root is an ordinary user on the device. Pick it when you install, or convert a container later in the app.
 - **Hardware when you want it.** One toggle gives a container the real `/dev`: GPU, USB and block devices. The same binary runs on Linux for x86_64, aarch64, armhf, x86 and riscv64.
@@ -28,6 +28,7 @@ Droidspaces runs full Linux distributions as containers on a rooted Android phon
 - A rooted device. **KernelSU is recommended**. Magisk and APatch work too.
 - A kernel built with the options Droidspaces needs. Most stock kernels lack them. See the [kernel configuration guide](Documentation/Kernel-Configuration.md), or pick a phone from the [community-supported devices](Documentation/community-supported-devices.md) list, which links to ready-made kernels.
 - Kernel 3.10 or newer. For distributions with a current systemd, see [which kernel version to aim for](Documentation/Kernel-Configuration.md#which-kernel-version-to-aim-for).
+- Optional, for a desktop on the phone's screen: [Zygone](https://github.com/ravindu644/zygone), which needs Android 10 or newer.
 
 **Linux**
 
@@ -76,7 +77,7 @@ Everything below is also on the [documentation site](https://www.droidspaces.org
 | [Community-supported devices](Documentation/community-supported-devices.md) | Phones known to run Droidspaces, with kernel sources. |
 | [Container settings](Documentation/Features.md) | Each toggle and flag: what it does and when to use it. |
 | [Command line reference](Documentation/Linux-CLI.md) | Every command and option, the config file and JSON output. |
-| [Display, audio and desktop](Documentation/Graphics-and-Audio.md) | GPU acceleration, sound and a desktop environment on Android and Linux. |
+| [Display, audio and desktop](Documentation/Graphics-and-Audio.md) | A desktop on the phone's screen with Zygone, and where its guides for desktops, GPU drivers and sound are. |
 | [Anland](Documentation/Anland.md) | A Wayland desktop on Android through the Anland app, for KDE Plasma and other Wayland compositors. |
 | [Recipes](Documentation/Cool-things-you-can-do.md) | A phone as a home server with Tailscale, Docker inside a container, and more. |
 | [Troubleshooting](Documentation/Troubleshooting.md) | Symptoms, causes and fixes. |
@@ -94,7 +95,7 @@ Questions and help go to the [Telegram discussion group](https://t.me/Droidspace
 - [LXC](https://github.com/lxc/lxc), the architectural inspiration.
 - [BusyBox](https://busybox.net/), the static binary the app uses for extraction and setup ([our build](https://github.com/Droidspaces/busybox-droidspaces), the `external/busybox` submodule).
 - [ReTerminal](https://github.com/RohitKushvaha01/ReTerminal), [Termux](https://github.com/termux/termux-app) and [LXC-Manager](https://github.com/Container-On-Android/LXC-Manager), the terminal emulator backend.
-- [JetBrains Mono](https://www.jetbrains.com/legalforms/fonts/), the monospace typeface in the app, under the [SIL Open Font License 1.1](https://scripts.sil.org/OFL).
+- [JetBrains Mono](https://www.jetbrains.com/legalforms/fonts/), the monospace typeface in the app, and its patched [Nerd Fonts](https://www.nerdfonts.com/) build that gives the terminal its icon glyphs, both under the [SIL Open Font License 1.1](https://scripts.sil.org/OFL).
 - [Anthropic](https://www.anthropic.com/), for six months of Claude Ultra through the [Claude for Open Source Program](https://claude.com/contact-sales/claude-for-oss).
 
 ## License
