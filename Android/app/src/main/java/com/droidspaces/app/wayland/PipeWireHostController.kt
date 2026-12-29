@@ -4,8 +4,6 @@ import android.content.Context
 import android.util.Log
 import java.io.File
 import java.io.IOException
-import java.net.UnixDomainSocketAddress
-import java.nio.channels.SocketChannel
 
 object PipeWireHostController {
 
@@ -359,8 +357,7 @@ object PipeWireHostController {
 
             if (socketReady(socket)) {
 
-                check(socket.setReadable(true, false))
-                check(socket.setWritable(true, false))
+                android.system.Os.chmod(socket.absolutePath, 0x1B6)
 
                 Log.i(TAG, "$name socket ready: $socket")
 
