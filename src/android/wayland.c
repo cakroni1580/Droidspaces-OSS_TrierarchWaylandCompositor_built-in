@@ -942,6 +942,10 @@ int ds_setup_wayland_socket(void) {
       if (ds_setup_dmabuf_feedback_socket() < 0)
           return -1;
   }
+  if (ds_setup_pipewire_socket() < 0) {
+      ds_warn("[Wayland][PipeWire] socket setup failed");
+      return -1;
+  }
 
   return 0;
 }
@@ -955,6 +959,7 @@ void ds_wayland_env_restore(struct ds_config *cfg)
         return;
 
     ds_renderer_state_restore();
+    ds_pipewire_env_restore();
 }
 /*
  * Simpan seluruh renderer environment yang masuk allowlist
@@ -1054,6 +1059,8 @@ void ds_wayland_env_save(FILE *f, struct ds_config *cfg)
         ds_warn("[Wayland][SHM] failed to persist Plasma menu prefix");
         return;
     }
+
+    ds_pipewire_env_save(f);
 
     ds_log("[Wayland] renderer and display environment persisted "
            "(buffer=%s)", use_shm ? "shm" : "dmabuf");
