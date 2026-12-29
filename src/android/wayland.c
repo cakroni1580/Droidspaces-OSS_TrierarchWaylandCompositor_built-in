@@ -726,70 +726,6 @@ int ds_start_dmabuf_device_report(void) {
     ds_log("[Wayland][DMA-BUF] device report completed successfully");
     return 0;
 }
-/*
- * CONTEXT NOTE:
- * Persistent audio environment for Plasma shell.
- *
- * Android-side PipeWire is the only audio server.
- * Plasma connects through native PipeWire and PulseAudio
- * compatibility sockets exposed by pipewire.c.
- *
- * This configuration belongs to plasma-plasmashell.service,
- * not the PipeWire host lifecycle or KWin IME integration.
- */
-static int ds_setup_plasma_pipewire(void)
-{
-    const char *unit_dir =
-        "etc/systemd/user/plasma-plasmashell.service.d";
-
-    const char *unit_file =
-        "etc/systemd/user/plasma-plasmashell.service.d/"
-        "20-droidspaces-pipewire.conf";
-
-    if (mkdir_p(unit_dir, 0755) < 0) {
-        ds_warn("[Wayland][Plasma][PipeWire] "
-                "cannot create drop-in directory: %s",
-                strerror(errno));
-        return -1;
-    }
-
-    FILE *file = fopen(unit_file, "w");
-
-    if (!file) {
-        ds_warn("[Wayland][Plasma][PipeWire] "
-                "cannot write drop-in: %s",
-                strerror(errno));
-        return -1;
-    }
-
-    int written = fprintf(file,
-        "[Service]\n"
-
-        /* Android-side PipeWire host */
-        "Environment=PIPEWIRE_RUNTIME_DIR=/run/wayland/pipewire\n"
-        "Environment=PIPEWIRE_REMOTE=pipewire-0\n"
-        "Environment=PULSE_SERVER="
-            "unix:/run/wayland/pipewire/pulse/native\n"
-
-        /* Parent Trierarch compositor */
-        "Environment=XDG_RUNTIME_DIR=/run/wayland\n"
-        "Environment=WAYLAND_DISPLAY=wayland-trierarch\n"
-        "Environment=QT_QPA_PLATFORM=wayland\n"
-    );
-
-    int closed = fclose(file);
-
-    if (written < 0 || closed != 0) {
-        ds_warn("[Wayland][Plasma][PipeWire] "
-                "drop-in write failed");
-        return -1;
-    }
-
-    ds_log("[Wayland][Plasma][PipeWire] "
-           "persistent service environment configured");
-
-    return 0;
-}
 
 static int ds_setup_plasma_menu(void)
 {
@@ -977,9 +913,6 @@ int ds_setup_wayland_socket(void) {
       return -1;
 
   if (ds_setup_plasma_menu() < 0)
-      return -1;
-    
-  if (ds_setup_plasma_pipewire() < 0)
       return -1;
     
   if (use_shm) {
