@@ -47,6 +47,9 @@ void ds_wayland_env_save(FILE *f, struct ds_config *cfg);
 int ds_setup_session(void);
 int ds_cleanup_session(void);
 int check_wayland_needs(void);
+int ds_setup_pipewire_socket(void);
+int ds_pipewire_env_restore(void);
+void ds_pipewire_env_save(FILE *f);
 /* zygone.c. Zygone's own paths: ZG_DIR "/lock" in its src/session/session.c
  * and its src/include/guest_files.h. */
 #define DS_ZYGONE_BIN "/data/local/zygone/bin/zygone"
