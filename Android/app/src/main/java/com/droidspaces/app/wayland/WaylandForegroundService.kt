@@ -194,50 +194,67 @@ class WaylandForegroundService : Service() {
         desktopScalePercent: Int
     ) {
         if (WaylandBridge.isRunning) {
-
+ 
             Log.i(TAG, "Compositor already running")
 
-            // CONTEXT:
-            // Pastikan shortcut tetap tersedia ketika service
-            // menerima request start saat compositor sudah aktif.
             publishDisplayShortcut()
-
             broadcastState()
             return
-        }
+         }
 
-        Log.i(
-            TAG,
-            "Starting Trierarch: mode=$bufferMode " +
-                "scale=$desktopScalePercent"
-        )
+         Log.i(
+             TAG,
+             "Starting Trierarch: mode=$bufferMode " +
+                 "scale=$desktopScalePercent"
+         )
 
-        try {
-            // JNI initialization tetap di process :wayland.
-            WaylandBridge.start(
-                applicationContext,
-                bufferMode,
-                desktopScalePercent
-            )
+         try {
 
-            Log.i(
-                TAG,
-                "Compositor running=${WaylandBridge.isRunning}"
-            )
+             /*
+              * CONTEXT NOTE:
+              * Start host terlebih dahulu.
+              *
+              * Controller menyiapkan:
+              * files/pipewire-run/pipewire-0
+              * files/pipewire-run/pulse/native
+              *
+              * Bind mount guest tetap ditangani pipewire.c.
+              */
+             PipeWireHostController.start(applicationContext)
 
-            // CONTEXT:
-            // Shortcut dipublikasikan setelah native compositor aktif.
-            if (WaylandBridge.isRunning) {
-                publishDisplayShortcut()
-            }
+             // JNI compositor tetap di process :wayland.
+             WaylandBridge.start(
+                 applicationContext,
+                 bufferMode,
+                 desktopScalePercent
+             )
 
-        } catch (e: Exception) {
-            Log.e(TAG, "Compositor startup failed", e)
-        } catch (e: LinkageError) {
-            Log.e(TAG, "Native library initialization failed", e)
-        }
+             Log.i(
+                 TAG,
+                 "Compositor running=${WaylandBridge.isRunning}"
+             )
 
-        broadcastState()
+             if (WaylandBridge.isRunning) {
+                 publishDisplayShortcut()
+             } else {
+                 // Cleanup jika compositor tidak berhasil start.
+                 PipeWireHostController.stop()
+             }
+
+         } catch (e: Exception) {
+
+             Log.e(TAG, "Compositor startup failed", e)
+
+             PipeWireHostController.stop()
+
+         } catch (e: LinkageError) {
+
+             Log.e(TAG, "Native library initialization failed", e)
+
+             PipeWireHostController.stop()
+         }
+
+         broadcastState()
     }
     private fun publishDisplayShortcut() {
         try {
@@ -261,23 +278,37 @@ class WaylandForegroundService : Service() {
             } catch (e: Exception) {
                 Log.e(TAG, "Compositor shutdown failed", e)
             }
-        }
+         }
 
-        // CONTEXT NOTE:
-        // Cleanup shortcut ketika foreground service berhenti.
-        // Bukan ketika SurfaceDestroyed atau WaylandActivity ditutup.
-        try {
-            WaylandNotification.removeShortcut(applicationContext)
+         /*
+          * CONTEXT NOTE:
+          * PipeWire tetap harus dihentikan meskipun
+          * compositor sudah tidak aktif.
+          */
+         try {
 
-            Log.i(TAG, "Wayland display shortcut removed")
+             Log.i(TAG, "Stopping PipeWire host")
+
+             PipeWireHostController.stop()
+
+         } catch (e: Exception) {
+
+             Log.e(TAG, "PipeWire shutdown failed", e)
+         }
+
+         try {
+
+             WaylandNotification.removeShortcut(applicationContext)
+
+             Log.i(TAG, "Wayland display shortcut removed")
 
         } catch (e: Exception) {
+
             Log.e(TAG, "Unable to remove Wayland shortcut", e)
         }
 
         broadcastState()
     }
-
     private fun sendState(client: Messenger) {
         val message = Message.obtain(
             null,
