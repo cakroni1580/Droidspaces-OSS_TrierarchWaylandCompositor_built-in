@@ -312,26 +312,6 @@ object WaylandBridge {
         desktopScalePercent: Int,
     ): Boolean
     private external fun nativeStop()
-    @JvmStatic
-    fun startPipeWireHost(
-        runtimeDirectory: String,
-        payloadDirectory: String,
-        nativeLibraryDirectory: String,
-    ) = nativeStartPipeWireHost(
-        runtimeDirectory,
-        payloadDirectory,
-        nativeLibraryDirectory,
-    )
-
-    @JvmStatic
-    fun stopPipeWireHost() = nativeStopPipeWireHost()
-
-    private external fun nativeStartPipeWireHost(
-        runtimeDirectory: String,
-        payloadDirectory: String,
-        nativeLibraryDirectory: String,
-    )
-
     private external fun nativeStopPipeWireHost()
     private external fun nativeAttachSurface(surface: Surface?)
     private external fun nativeSetOutputSize(width: Int, height: Int)
