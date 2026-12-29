@@ -51,7 +51,57 @@
 #define DS_PW_GUEST_PULSE \
     "unix:/run/wayland/pipewire/pulse/native"
 
+static int ds_pipewire_install_environmentd(void)
+{
+    const char *path =
+        "etc/environment.d/90-droidspaces-pipewire.conf";
 
+    const char *tmp_path =
+        "etc/environment.d/.90-droidspaces-pipewire.conf.tmp";
+
+    FILE *fp;
+
+    if (mkdir_p("etc/environment.d", 0755) < 0) {
+        fprintf(stderr,
+                "[pipewire] cannot create environment.d directory\n");
+        return -1;
+    }
+
+    fp = fopen(tmp_path, "w");
+    if (!fp) {
+        fprintf(stderr,
+                "[pipewire] cannot write environment.d configuration\n");
+        return -1;
+    }
+
+    if (fprintf(fp,
+                "# Droidspaces Android-side PipeWire client environment\n"
+                "PIPEWIRE_RUNTIME_DIR=/run/wayland/pipewire\n"
+                "PIPEWIRE_REMOTE=pipewire-0\n"
+                "PULSE_SERVER=unix:/run/wayland/pipewire/pulse/native\n"
+                ) < 0) {
+        fclose(fp);
+        unlink(tmp_path);
+        return -1;
+    }
+
+    if (fclose(fp) != 0) {
+        unlink(tmp_path);
+        return -1;
+    }
+
+    if (chmod(tmp_path, 0644) < 0) {
+        unlink(tmp_path);
+        return -1;
+    }
+
+    if (rename(tmp_path, path) < 0) {
+        unlink(tmp_path);
+        return -1;
+    }
+
+    return 0;
+}
 /*
  * CONTEXT NOTE:
  * Hanya Unix socket yang diekspos ke guest.
@@ -234,6 +284,12 @@ int ds_setup_pipewire_socket(void)
     ds_log("[PipeWire] pulse socket: %s -> /%s",
            DS_PW_PULSE_SOURCE,
            DS_PW_PULSE_TARGET);
+
+    if (ds_pipewire_install_environmentd() < 0) {
+        fprintf(stderr,
+                "[pipewire] failed to install systemd user environment\n");
+        return -1;
+    }    
 
     return 0;
 }
