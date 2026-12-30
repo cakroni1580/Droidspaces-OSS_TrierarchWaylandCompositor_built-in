@@ -72,6 +72,11 @@ static const char ds_session_script[] =
 "    return 0\n"
 "fi\n"
 "\n"
+"if systemctl --user is-active --quiet \\\n"
+"    plasma-kwin_wayland.service; then\n"
+"    return 0\n"
+"fi\n"
+"\n"
 "files=()\n"
 "names=()\n"
 "\n"
@@ -170,16 +175,6 @@ static const char ds_session_script[] =
 "\n"
 "echo '[Droidspaces] Returning to shell'\n"
 "return 0\n";
-"if systemctl --user is-active --quiet \\\n"
-"    droidspaces-desktop-session.service; then\n"
-"    return 0\n"
-"fi\n"
-"\n"
-"if systemctl --user is-active --quiet \\\n"
-"    plasma-kwin_wayland.service; then\n"
-"    return 0\n"
-"fi\n"
-"\n"
 
 /*
  * CONTEXT NOTE:
