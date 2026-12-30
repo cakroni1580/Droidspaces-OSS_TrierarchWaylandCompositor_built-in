@@ -41,7 +41,7 @@
     IME_CONFIG_DIR "/kwinrc"
 
 #define IME_DESKTOP_FILE \
-    IME_INSTALL_DIR "/trierarch-wayland-ime.desktop"
+    "usr/share/applications/trierarch-wayland-ime.desktop"
 
 #define IME_SYSTEMD_DIR \
     "etc/systemd/user"
@@ -282,7 +282,9 @@ static const char ime_desktop_content[] =
     "Name=Trierarch Wayland Input Method\n"
     "GenericName=Input Method\n"
     "Comment=Forward Android keyboard text to the active Wayland text input\n"
-    "Exec=" IME_BRIDGE " --socket " IME_SOCKET "\n"
+    "Exec=/usr/bin/env "
+        "TRIERARCH_IME_LOG=/run/wayland/ime/trierarch-ime.log "
+        IME_BRIDGE " --socket " IME_SOCKET "\n"
     "Terminal=false\n"
     "NoDisplay=true\n"
     "StartupNotify=false\n"
@@ -389,6 +391,9 @@ int ds_setup_wayland_ime(void)
         goto fail;
 
     if (ime_mkdir_p(IME_DROPIN_DIR) < 0)
+        goto fail;
+
+    if (ime_mkdir_p("usr/share/applications") < 0)
         goto fail;
 
     if (ime_write_atomic(
