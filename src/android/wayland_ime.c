@@ -250,9 +250,19 @@ int ds_setup_wayland_ime(void)
      */
 
     if (mkdir_p("usr/share/applications", 0755) < 0 ||
-        mkdir_p(IME_CONFIG_DIR, 0755) < 0)
+        mkdir_p(IME_CONFIG_DIR, 0755) < 0 ||
+        mkdir_p("run/wayland/ime", 01777) < 0)
         goto fail;
 
+    /*
+     * mkdir_p() dapat dipengaruhi umask.
+     * Pastikan user desktop memiliki akses menulis.
+     */
+    if (chmod("run/wayland/ime", 01777) < 0)
+        goto fail;
+
+    ds_log("[Wayland][IME] runtime directory prepared: "
+           "/run/wayland/ime");
     if (ime_write_atomic(
             IME_DESKTOP_FILE,
             ime_desktop_content,
