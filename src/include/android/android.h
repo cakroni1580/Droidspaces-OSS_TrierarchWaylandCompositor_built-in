@@ -45,7 +45,6 @@ int ds_setup_wayland_ime(void);
 void ds_wayland_env_restore(struct ds_config *cfg);
 void ds_wayland_env_save(FILE *f, struct ds_config *cfg);
 int ds_setup_session(void);
-int ds_cleanup_session(void);
 int check_wayland_needs(void);
 int ds_setup_pipewire_socket(void);
 int ds_pipewire_env_restore(void);
