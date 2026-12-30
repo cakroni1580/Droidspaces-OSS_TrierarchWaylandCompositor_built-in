@@ -44,157 +44,6 @@
 
 /*
  * CONTEXT NOTE:
- * Menghapus hanya hook session selector milik Droidspaces.
- * Isi lain bash.bashrc/profile harus tetap dipertahankan.
- * Dipanggil ketika buffer mode SHM.
- */
-static int ds_remove_session_hook(const char *path)
-{
-    FILE *input;
-    FILE *output;
-    struct stat st;
-    char line[512];
-    char temporary[PATH_MAX];
-    int inside_block = 0;
-    int changed = 0;
-
-    input = fopen(path, "r");
-
-    if (!input) {
-        if (errno == ENOENT)
-            return 0;
-
-        ds_warn("[Session] Cannot read /%s: %s",
-                path, strerror(errno));
-        return -1;
-    }
-
-    if (fstat(fileno(input), &st) < 0) {
-        ds_warn("[Session] Cannot stat /%s: %s",
-                path, strerror(errno));
-        fclose(input);
-        return -1;
-    }
-
-    int n = snprintf(temporary, sizeof(temporary),
-                     "%s.tmp.XXXXXX", path);
-
-    if (n < 0 || (size_t)n >= sizeof(temporary)) {
-        fclose(input);
-        errno = ENAMETOOLONG;
-        return -1;
-    }
-
-    int fd = mkstemp(temporary);
-
-    if (fd < 0) {
-        ds_warn("[Session] Cannot create temporary file for /%s: %s",
-                path, strerror(errno));
-        fclose(input);
-        return -1;
-    }
-
-    if (fchmod(fd, st.st_mode & 07777) < 0) {
-        close(fd);
-        unlink(temporary);
-        fclose(input);
-        return -1;
-    }
-
-    output = fdopen(fd, "w");
-
-    if (!output) {
-        close(fd);
-        unlink(temporary);
-        fclose(input);
-        return -1;
-    }
-
-    while (fgets(line, sizeof(line), input)) {
-        if (!inside_block &&
-            strstr(line, DS_SESSION_MARKER)) {
-            inside_block = 1;
-            changed = 1;
-            continue;
-        }
-
-        if (inside_block) {
-            if (strstr(line, DS_SESSION_END_MARKER))
-                inside_block = 0;
-
-            continue;
-        }
-
-        if (fputs(line, output) == EOF) {
-            ds_warn("[Session] Cannot write temporary hook: %s",
-                    strerror(errno));
-            fclose(input);
-            fclose(output);
-            unlink(temporary);
-            return -1;
-        }
-    }
-
-    if (ferror(input)) {
-        ds_warn("[Session] Cannot read /%s: %s",
-                path, strerror(errno));
-        fclose(input);
-        fclose(output);
-        unlink(temporary);
-        return -1;
-    }
-
-    fclose(input);
-
-    if (fclose(output) != 0) {
-        unlink(temporary);
-        return -1;
-    }
-
-    if (!changed) {
-        unlink(temporary);
-        return 0;
-    }
-
-    if (rename(temporary, path) < 0) {
-        ds_warn("[Session] Cannot replace /%s: %s",
-                path, strerror(errno));
-        unlink(temporary);
-        return -1;
-    }
-
-    ds_log("[Session] Removed selector hook: /%s", path);
-    return 0;
-}
-
-/*
- * CONTEXT NOTE:
- * SHM tidak menggunakan universal session selector.
- * Membersihkan hook lama agar tidak muncul ketika berganti mode.
- */
-int ds_cleanup_session(void)
-{
-    if (ds_remove_session_hook(DS_SESSION_BASHRC) < 0)
-        return -1;
-
-    if (ds_remove_session_hook(DS_SESSION_PROFILE) < 0)
-        return -1;
-
-    if (unlink(DS_SESSION_SCRIPT) == 0) {
-        ds_log("[Session] Removed selector script: /%s",
-               DS_SESSION_SCRIPT);
-    } else if (errno != ENOENT) {
-        ds_warn("[Session] Cannot remove selector script: %s",
-                strerror(errno));
-        return -1;
-    }
-
-    ds_log("[Session] Selector disabled for SHM");
-    return 0;
-}
-
-/*
- * CONTEXT NOTE:
  * Script di-source dari interactive Bash.
  * Gunakan return, bukan exit atau exec.
  */
@@ -321,6 +170,16 @@ static const char ds_session_script[] =
 "\n"
 "echo '[Droidspaces] Returning to shell'\n"
 "return 0\n";
+"if systemctl --user is-active --quiet \\\n"
+"    droidspaces-desktop-session.service; then\n"
+"    return 0\n"
+"fi\n"
+"\n"
+"if systemctl --user is-active --quiet \\\n"
+"    plasma-kwin_wayland.service; then\n"
+"    return 0\n"
+"fi\n"
+"\n"
 
 /*
  * CONTEXT NOTE:
