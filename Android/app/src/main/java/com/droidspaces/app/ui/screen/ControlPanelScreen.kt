@@ -118,23 +118,48 @@ fun ControlPanelScreen(
         }
     }
 
-    val hasRunningWayland = containerViewModel.containerList.any {
-        it.isRunning && it.enableWayland && !it.enableAnland
+    val hasRunningTrierarch = containerViewModel.containerList.any {
+        it.isRunning &&
+            it.enableWayland &&
+            !it.enableAnland
     }
 
-    // CONTEXT: Zygone tidak memakai WaylandForegroundService.
-    // Publikasikan entry saat pilihan dan container memenuhi kondisi ini.
-    // Jangan cleanup di onDispose: pindah tab bukan berarti container berhenti.
+    val hasRunningZygone = containerViewModel.containerList.any {
+        it.isRunning &&
+            it.enableZygone &&
+            !it.enableAnland
+    }
+
+    val hasRunningWayland = hasRunningTrierarch || hasRunningZygone
+    LaunchedEffect(
+        hasRunningTrierarch,
+        hasRunningZygone
+    ) {
+        val target = when {
+            hasRunningTrierarch && !hasRunningZygone ->
+                "trierarch"
+
+            hasRunningZygone && !hasRunningTrierarch ->
+                "zygone"
+
+            else -> null
+        }
+
+        if (target != null && selectedCompositor != target) {
+            selectCompositor(target)
+        }
+    }
+
     LaunchedEffect(
         selectedCompositor,
         isWaylandEnabled,
-        hasRunningWayland,
+        hasRunningZygone,
         Constants.isArm64
     ) {
         if (
             Constants.isArm64 &&
             isWaylandEnabled &&
-            hasRunningWayland &&
+            hasRunningZygone &&
             selectedCompositor == "zygone"
         ) {
             WaylandNotification.publishZygone(context)
@@ -243,34 +268,35 @@ fun ControlPanelScreen(
                             it.enableWayland && !it.enableAnland
                         }
                         if (
-                            Constants.isArm64 &&
-                            isWaylandEnabled &&
-                            hasWaylandContainer
+                           Constants.isArm64 &&
+                               isWaylandEnabled &&
+                               hasRunningWayland
                         ) {
-                            WaylandDisplayCard(
-                                selectedCompositor = selectedCompositor,
-                                trierarchRunning = WaylandServiceConnection.isRunning,
-                                onSelectCompositor = selectCompositor,
+                           WaylandDisplayCard(
+                           selectedCompositor = selectedCompositor,
 
-                                // [CONTEXT: DISPLAY LAUNCH GUARD]
-                                // Periksa kembali preference sebelum menjalankan navigasi.
-                                // Mencegah callback lama membuka compositor setelah toggle OFF.
-                                onOpenTrierarch = {
-                                   if (prefsManager.isWaylandCompositorEnabled) {
-                                       onNavigateToWaylandDisplay()
-                                   } else {
-                                       Log.i(
-                                          "ControlPanelWayland",
-                                          "Display launch ignored: Wayland disabled in Settings"
-                                       )
+                           trierarchAvailable = hasRunningTrierarch,
+                           zygoneAvailable = hasRunningZygone,
 
-                                       scope.showError(
-                                          snackbarHostState,
-                                          "Wayland compositor is disabled in Settings"
-                                       )
-                                   }
-                               }
-                           )
+                           trierarchRunning = WaylandServiceConnection.isRunning,
+                           onSelectCompositor = selectCompositor,
+
+                           onOpenTrierarch = {
+                               if (prefsManager.isWaylandCompositorEnabled) {
+                                   onNavigateToWaylandDisplay()
+                               } else {
+                                   Log.i(
+                                       "ControlPanelWayland",
+                                       "Display launch ignored: Wayland disabled in Settings"
+                                   )
+
+                                   scope.showError(
+                                       snackbarHostState,
+                                       "Wayland compositor is disabled in Settings"
+                                   )
+                                }
+                             }
+                          )
                        }
                     }
                 }
@@ -285,13 +311,38 @@ fun ControlPanelScreen(
     }
 }
 
+// BEFORE:
+// Selector Trierarch/Zygone selalu tampil.
+
+// AFTER:
+// CONTEXT NOTE:
+// Selector hanya muncul ketika kedua compositor aktif.
+// Jika hanya satu aktif, langsung tampilkan action compositor tersebut.
+
 @Composable
 private fun WaylandDisplayCard(
     selectedCompositor: String,
+    trierarchAvailable: Boolean,
+    zygoneAvailable: Boolean,
     trierarchRunning: Boolean,
     onSelectCompositor: (String) -> Unit,
     onOpenTrierarch: () -> Unit,
 ) {
+    val showSelector = trierarchAvailable && zygoneAvailable
+
+    // CONTEXT NOTE:
+    // Resolve langsung agar UI tidak menunggu LaunchedEffect
+    // menyimpan pilihan otomatis ke SharedPreferences.
+    val activeCompositor = when {
+        trierarchAvailable && !zygoneAvailable ->
+            "trierarch"
+
+        zygoneAvailable && !trierarchAvailable ->
+            "zygone"
+
+        else -> selectedCompositor
+    }
+
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -323,39 +374,60 @@ private fun WaylandDisplayCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
+
                     Text(
-                        "Select the compositor used by the display",
+                        text = if (showSelector) {
+                            "Select the compositor used by the display"
+                        } else {
+                            "Active compositor: ${
+                                if (activeCompositor == "zygone")
+                                    "Zygone"
+                                else
+                                    "Trierarch"
+                            }"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            Text(
-                "Compositor",
-                style = MaterialTheme.typography.labelLarge
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = selectedCompositor == "trierarch",
-                    onClick = { onSelectCompositor("trierarch") },
-                    label = { Text("Trierarch") },
-                    modifier = Modifier.weight(1f)
+            // CONTEXT NOTE:
+            // Selector manual hanya diperlukan jika kedua
+            // compositor tersedia dari container yang running.
+            if (showSelector) {
+                Text(
+                    "Compositor",
+                    style = MaterialTheme.typography.labelLarge
                 )
 
-                FilterChip(
-                    selected = selectedCompositor == "zygone",
-                    onClick = { onSelectCompositor("zygone") },
-                    label = { Text("Zygone") },
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = activeCompositor == "trierarch",
+                        onClick = {
+                            onSelectCompositor("trierarch")
+                        },
+                        label = { Text("Trierarch") },
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    FilterChip(
+                        selected = activeCompositor == "zygone",
+                        onClick = {
+                            onSelectCompositor("zygone")
+                        },
+                        label = { Text("Zygone") },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
-            when (selectedCompositor) {
+            // CONTEXT NOTE:
+            // Action tetap menggunakan implementasi masing-masing.
+            when (activeCompositor) {
                 "trierarch" -> {
                     TrierarchDisplayAction(
                         running = trierarchRunning,
