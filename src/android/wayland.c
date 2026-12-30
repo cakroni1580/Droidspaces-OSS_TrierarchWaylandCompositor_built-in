@@ -314,6 +314,12 @@ static int ds_renderer_config_apply(
         if (setenv(key, value, 1) < 0)
             return -1;
     }
+    if (!getenv("TRIERARCH_RENDERER")) {
+        if (setenv("TRIERARCH_RENDERER",
+                   cfg->renderer[0] ? cfg->renderer : "auto",
+                   1) < 0)
+            return -1;
+    }
 
     return setenv("TRIERARCH_BUFFER", cfg->buffer, 1);
 }
@@ -386,6 +392,7 @@ static int ds_renderer_state_restore(void)
     struct ds_renderer_config cfg = {0};
 
     strcpy(cfg.buffer, "dmabuf");
+    strcpy(cfg.renderer, "auto");
 
     size_t len = fread(cfg.environment, 1,
                        sizeof(cfg.environment) - 1, file);
@@ -808,24 +815,6 @@ static int ds_setup_plasma_menu(void)
            "KService cache rebuild scheduled");
     return 0;
 }
-static int ds_cleanup_kwin_shm_dropin(void)
-{
-    const char *unit_file =
-        "etc/systemd/user/plasma-kwin_wayland.service.d/"
-        "10-droidspaces-wayland.conf";
-    if (unlink(unit_file) == 0) {
-        ds_log("[Wayland][DMA-BUF] removed SHM KWin drop-in: /%s",
-               unit_file);
-        return 0;
-    }
-    if (errno == ENOENT) {
-        ds_log("[Wayland][DMA-BUF] SHM KWin drop-in already absent");
-        return 0;
-    }
-    ds_warn("[Wayland][DMA-BUF] cannot remove KWin drop-in: /%s: %s",
-            unit_file, strerror(errno));
-    return -1;
-}
 int ds_setup_wayland_socket(void) {
   const char *runtime_src = DS_APP_SRC;
   const char *runtime_dst = DS_APP_DST;
@@ -1052,38 +1041,24 @@ void ds_wayland_env_save(FILE *f, struct ds_config *cfg)
     }
 
     /*
-     * SHM:
-     * Guest aplikasi -> nested KWin.
-     *
      * DMA-BUF:
      * Guest aplikasi -> Trierarch langsung.
      */
-    const char *buffer = getenv("TRIERARCH_BUFFER");
-    int use_shm = buffer && strcmp(buffer, "shm") == 0;
-
-    const char *guest_display = use_shm
-        ? "wayland-0"
-        : "/run/wayland/wayland-trierarch";
 
     if (fprintf(f,
-                "export WAYLAND_DISPLAY='%s'\n"
+                "export WAYLAND_DISPLAY='/run/wayland/wayland-trierarch'\n"
                 "export QT_QPA_PLATFORM='wayland'\n"
                 "export XDG_SESSION_TYPE='wayland'\n"
                 "export KWIN_OPENGL_INTERFACE='egl'\n"
-                "export WLR_BACKENDS='wayland'\n",
-                guest_display) < 0) {
+                "export WLR_BACKENDS='wayland'\n") < 0) {
         ds_warn("[Wayland] failed to persist Wayland environment");
         return;
     }
 
-    if (use_shm &&
-        fprintf(f, "export XDG_MENU_PREFIX='plasma-'\n") < 0) {
-        ds_warn("[Wayland][SHM] failed to persist Plasma menu prefix");
+    if (fprintf(f, "export XDG_MENU_PREFIX='plasma-'\n") < 0) {
+        ds_warn("[Wayland][Plasma] failed to persist menu prefix");
         return;
     }
 
     ds_pipewire_env_save(f);
-
-    ds_log("[Wayland] renderer and display environment persisted "
-           "(buffer=%s)", use_shm ? "shm" : "dmabuf");
 }
