@@ -913,16 +913,12 @@ int ds_setup_wayland_socket(void) {
 
   int use_shm = strcmp(renderer.buffer, "shm") == 0;
 
-  /*
-   * SHM    : aplikasi guest -> nested KWin.
-   * DMA-BUF: aplikasi guest -> Trierarch langsung.
-   */
-  const char *guest_display = use_shm
-      ? "wayland-0"
-      : "/run/wayland/wayland-trierarch";
-
-  if (setenv("WAYLAND_DISPLAY", guest_display, 1) < 0)
+  if (setenv("WAYLAND_DISPLAY",
+             "/run/wayland/wayland-trierarch", 1) < 0) {
+      ds_warn("[Wayland] WAYLAND_DISPLAY setenv failed: %s",
+              strerror(errno));
       return -1;
+  }
 
   if (ds_setup_virgl_runtime(&renderer) < 0)
       return -1;
@@ -1039,11 +1035,6 @@ void ds_wayland_env_save(FILE *f, struct ds_config *cfg)
             return;
         }
     }
-
-    /*
-     * DMA-BUF:
-     * Guest aplikasi -> Trierarch langsung.
-     */
 
     if (fprintf(f,
                 "export WAYLAND_DISPLAY='/run/wayland/wayland-trierarch'\n"
