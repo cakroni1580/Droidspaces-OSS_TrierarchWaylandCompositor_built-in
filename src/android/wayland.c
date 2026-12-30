@@ -564,24 +564,39 @@ static int ds_link_ime_binary(const char *name, int required)
            destination, target);
     return 0;
 }
+/*
+ * SHM     -> IME bridge.
+ * DMA-BUF -> IME bridge + device reporter.
+ *
+ * CONTEXT NOTE:
+ * Runtime tetap di-bind di luar /run.
+ * Tidak mengubah mekanisme socket Android.
+ * Device reporter hanya digunakan pada DMA-BUF.
+ */
+
 static int ds_setup_ime_runtime(void)
 {
     const char *buffer = getenv("TRIERARCH_BUFFER");
     const char *src = DS_APP_SRC "/wayland/runtime/ime";
     const char *dst = "usr/local/lib/droidspaces/ime";
+
     struct stat st;
 
-    if (!buffer)
+    if (!buffer) {
+        ds_warn("[Wayland][IME] buffer mode unavailable");
         return -1;
+    }
 
-    /*
-     * CONTEXT NOTE:
-     * Dipanggil sebelum pivot_root().
-     * Bind mount di luar /run agar tetap tersedia
-     * setelah systemd memasang ulang runtime filesystem.
-     */
+    if (strcmp(buffer, "shm") != 0 &&
+        strcmp(buffer, "dmabuf") != 0) {
+        ds_warn("[Wayland][IME] unsupported buffer: %s",
+                buffer);
+        return -1;
+    }
+
     if (stat(src, &st) < 0 || !S_ISDIR(st.st_mode)) {
-        ds_warn("[Wayland][IME] runtime unavailable: %s", src);
+        ds_warn("[Wayland][IME] runtime unavailable: %s",
+                src);
         return -1;
     }
 
@@ -596,13 +611,27 @@ static int ds_setup_ime_runtime(void)
     ds_log("[Wayland][IME] runtime mounted: %s -> /%s",
            src, dst);
 
-    if (strcmp(buffer, "shm") == 0)
-        return ds_link_ime_binary(DS_IME_BRIDGE_NAME, 1);
+    /*
+     * CONTEXT NOTE:
+     * IME bridge tersedia untuk kedua buffer mode.
+     * KWin yang menjalankan bridge melalui desktop entry.
+     */
+    if (ds_link_ime_binary(DS_IME_BRIDGE_NAME, 1) < 0)
+        return -1;
 
-    if (strcmp(buffer, "dmabuf") == 0)
-        return ds_link_ime_binary(DS_DMABUF_REPORT_NAME, 0);
+    /*
+     * CONTEXT NOTE:
+     * Reporter tetap eksklusif DMA-BUF.
+     */
+    if (strcmp(buffer, "dmabuf") == 0) {
+        if (ds_link_ime_binary(DS_DMABUF_REPORT_NAME, 1) < 0)
+            return -1;
+    }
 
-    return -1;
+    ds_log("[Wayland][IME] runtime prepared: buffer=%s",
+           buffer);
+
+    return 0;
 }
 static int ds_setup_dmabuf_feedback_socket(void) {
     struct stat socket_st;
@@ -914,33 +943,27 @@ int ds_setup_wayland_socket(void) {
 
   if (ds_setup_plasma_menu() < 0)
       return -1;
-    
-  if (use_shm) {
 
-      if (ds_cleanup_session() < 0) {
-          ds_warn("[Wayland][SHM][Session] selector cleanup failed");
-          return -1;
-      }
-      /*
-       * SHM menggunakan KWin nested dan drop-in.
-       */
-      if (ds_setup_wayland_ime() < 0)
-          return -1;
-  } else {
-      if (ds_setup_session() < 0) {
-          ds_warn("[Wayland][DMA-BUF][Session] selector installation failed");
-          return -1;
-      }
-      /*
-       * DMA-BUF menggunakan KWin standard.
-       * Tidak memasang drop-in nested KWin.
-       */
-      if (ds_cleanup_kwin_shm_dropin() < 0)
-          return -1;
+  if (ds_setup_session() < 0) {
+      ds_warn("[Wayland][Session] selector installation failed");
+      return -1;
+  }
 
+  if (ds_setup_wayland_ime() < 0) {
+      ds_warn("[Wayland][IME] integration setup failed");
+      return -1;
+  }
+
+  /*
+   * CONTEXT NOTE:
+   * DMA-BUF tetap membutuhkan feedback socket.
+   * SHM tidak menjalankan device reporter.
+   */
+  if (!use_shm) {
       if (ds_setup_dmabuf_feedback_socket() < 0)
           return -1;
   }
+
   if (ds_setup_pipewire_socket() < 0) {
       ds_warn("[Wayland][PipeWire] socket setup failed");
       return -1;
