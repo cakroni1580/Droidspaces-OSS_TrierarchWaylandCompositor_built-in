@@ -132,7 +132,6 @@ set(TRIERARCH_HOST_SOURCES
     "${COMPOSITOR_SRC}/xdg_output.c"
     "${COMPOSITOR_SRC}/xdg_decoration.c"
     "${COMPOSITOR_SRC}/protocol_stubs.c"
-    "${COMPOSITOR_SRC}/jni_bridge.c"
     "${COMPOSITOR_SRC}/layer_shell.c"
     "${COMPOSITOR_SRC}/explicit_sync.c"
     "${COMPOSITOR_SRC}/tvg_scanout.c"
