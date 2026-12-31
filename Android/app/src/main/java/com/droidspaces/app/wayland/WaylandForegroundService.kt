@@ -166,15 +166,15 @@ class WaylandForegroundService : Service() {
             }
 
             null -> {
-                // START_STICKY recovery after Android recreates
-                // the service following process termination.
-                Log.w(TAG, "Sticky service recovery")
+                 Log.w(TAG, "Sticky service recovery")
 
-                startCompositor(
-                    WaylandBridge.BUFFER_DMABUF,
-                    100
-                )
-            }
+                 val mode = WaylandBridge.savedBufferMode(applicationContext)
+                 val scale = WaylandBridge.savedDesktopScale(applicationContext)
+
+                 Log.i(TAG, "Recovering compositor: mode=$mode scale=$scale")
+
+                 startCompositor(mode, scale)
+            } 
 
             else -> {
                 Log.w(TAG, "Unknown action: ${intent.action}")
