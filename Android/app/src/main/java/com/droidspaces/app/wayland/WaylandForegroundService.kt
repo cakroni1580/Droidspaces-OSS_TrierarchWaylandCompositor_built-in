@@ -13,17 +13,21 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Message
+import android.os.PowerManager
 import android.os.Messenger
 import android.os.RemoteException
 import android.util.Log
 
 class WaylandForegroundService : Service() {
+    private var wakeLock: PowerManager.WakeLock? = null
 
     companion object {
         private const val TAG = "WaylandService"
 
         private const val CHANNEL_ID = "wayland_service"
         private const val NOTIFICATION_ID = 2002
+        private const val WAKE_LOCK_TAG =
+           "Droidspaces:WaylandForegroundService"
 
         private const val ACTION_START =
             "com.droidspaces.app.wayland.START"
@@ -124,6 +128,50 @@ class WaylandForegroundService : Service() {
         }
     }
 
+    private fun acquireWakeLock() {
+        val existing = wakeLock
+
+        if (existing?.isHeld == true) {
+            Log.d(TAG, "Wayland wake lock already held")
+            return
+        }
+
+        try {
+             val powerManager =
+                 getSystemService(PowerManager::class.java)
+
+             val lock = existing ?: powerManager.newWakeLock(
+                 PowerManager.PARTIAL_WAKE_LOCK,
+                 WAKE_LOCK_TAG
+             ).apply {
+                 setReferenceCounted(false)
+             }
+
+             lock.acquire()
+             wakeLock = lock
+
+             Log.i(TAG, "Wayland wake lock acquired")
+
+         } catch (e: Exception) {
+             Log.e(TAG, "Unable to acquire Wayland wake lock", e)
+         }
+     }
+
+     private fun releaseWakeLock() {
+         val lock = wakeLock ?: return
+
+         try {
+             if (lock.isHeld) {
+                 lock.release()
+                 Log.i(TAG, "Wayland wake lock released")
+             }
+         } catch (e: Exception) {
+             Log.e(TAG, "Unable to release Wayland wake lock", e)
+         } finally {
+             wakeLock = null
+         }
+    }
+
     private val messenger = Messenger(ipcHandler)
 
     override fun onCreate() {
@@ -140,54 +188,76 @@ class WaylandForegroundService : Service() {
     }
 
     override fun onStartCommand(
-        intent: Intent?,
-        flags: Int,
-        startId: Int
-    ): Int {
+         intent: Intent?,
+         flags: Int,
+         startId: Int
+     ): Int {
 
-        // Must enter foreground before native initialization.
-        startForeground(
-            NOTIFICATION_ID,
-            buildNotification()
-        )
+         // Notification Wayland yang sudah ada.
+         startForeground(
+             NOTIFICATION_ID,
+             buildNotification()
+         )
 
-        when (intent?.action) {
+         when (intent?.action) {
 
-            ACTION_START -> {
-                val mode = intent.getStringExtra(EXTRA_BUFFER_MODE)
-                    ?: WaylandBridge.BUFFER_DMABUF
+             ACTION_START -> {
+                 val mode = intent.getStringExtra(EXTRA_BUFFER_MODE)
+                     ?: WaylandBridge.BUFFER_DMABUF
 
-                val scale = intent.getIntExtra(
-                    EXTRA_DESKTOP_SCALE,
-                    100
-                )
+                 val scale = intent.getIntExtra(
+                     EXTRA_DESKTOP_SCALE,
+                     100
+                 )
 
-                startCompositor(mode, scale)
-            }
-
-            null -> {
-                 Log.w(TAG, "Sticky service recovery")
-
-                 val mode = WaylandBridge.savedBufferMode(applicationContext)
-                 val scale = WaylandBridge.savedDesktopScale(applicationContext)
-
-                 Log.i(TAG, "Recovering compositor: mode=$mode scale=$scale")
+                 acquireWakeLock()
 
                  startCompositor(mode, scale)
-            } 
-
-            else -> {
-                Log.w(TAG, "Unknown action: ${intent.action}")
             }
-        }
 
-        return if (WaylandBridge.isRunning) {
-            START_STICKY
-        } else {
-            stopSelf(startId)
-            START_NOT_STICKY
-        }
-    }
+             null -> {
+                 Log.w(TAG, "Sticky service recovery")
+
+                 val mode = WaylandBridge.savedBufferMode(
+                     applicationContext
+                 )
+
+                 val scale = WaylandBridge.savedDesktopScale(
+                     applicationContext
+                 )
+
+                 Log.i(
+                     TAG,
+                     "Recovering compositor: mode=$mode scale=$scale"
+                 )
+
+                  acquireWakeLock()
+
+                  startCompositor(mode, scale)
+             }
+
+             else -> {
+                 Log.w(TAG, "Unknown action: ${intent.action}")
+             }
+          }
+
+          return if (WaylandBridge.isRunning) {
+
+             Log.i(TAG, "Wayland service active, sticky=true")
+
+             START_STICKY
+
+         } else {
+
+             // Startup gagal atau tidak ada compositor aktif.
+             // Jangan meninggalkan wake lock.
+             releaseWakeLock()
+
+             stopSelf(startId)
+
+             START_NOT_STICKY
+         }
+     }
 
     private fun startCompositor(
         bufferMode: String,
@@ -370,11 +440,16 @@ class WaylandForegroundService : Service() {
     override fun onDestroy() {
         Log.i(TAG, "Service destroyed")
 
-        stopCompositor()
-        clients.clear()
+        try {
+             stopCompositor()
+         } finally {
+             releaseWakeLock()
 
-        stopForeground(STOP_FOREGROUND_REMOVE)
+             clients.clear()
 
-        super.onDestroy()
+             stopForeground(STOP_FOREGROUND_REMOVE)
+
+             super.onDestroy()
+         }
     }
 }
