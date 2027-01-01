@@ -307,78 +307,88 @@ private fun WaylandDisplayCard(
     onSelectCompositor: (String) -> Unit,
     onOpenTrierarch: () -> Unit,
 ) {
-    val showSelector = trierarchAvailable && zygoneAvailable
-
     val activeCompositor = when {
-        trierarchAvailable && !zygoneAvailable ->
-            "trierarch"
-
-        zygoneAvailable && !trierarchAvailable ->
-            "zygone"
-
+        trierarchAvailable && !zygoneAvailable -> "trierarch"
+        zygoneAvailable && !trierarchAvailable -> "zygone"
         else -> selectedCompositor
     }
 
     // CONTEXT NOTE:
-    // Menggunakan group UI yang sama dengan RunningContainerCard.
-    SettingsGroup {
-
-        GroupRow(
-            title = "Wayland Display",
-            modifier = Modifier.groupRow(),
-            leading = {
+    // Komponen lokal Material 3, tanpa custom settings UI.
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Icon(
                     imageVector = Icons.Outlined.Dashboard,
-                    contentDescription = null
+                    contentDescription = null,
+                    modifier = Modifier.padding(end = 12.dp)
                 )
-            },
-            supporting = when (activeCompositor) {
-                "zygone" -> "Zygone compositor"
-                else -> "Trierarch compositor"
+
+                Column {
+                    Text(
+                        text = "Wayland Display",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+
+                    Text(
+                        text = if (activeCompositor == "zygone") {
+                            "Zygone compositor"
+                        } else {
+                            "Trierarch compositor"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
-        )
 
-        // Selector hanya tampil jika kedua compositor tersedia.
-        if (showSelector) {
-            NavRow(
-                title = "Trierarch",
-                icon = Icons.Outlined.Dashboard,
-                tinted = false,
-                value = if (activeCompositor == "trierarch") {
-                    "Selected"
-                } else {
-                    null
-                },
-                onClick = {
-                    onSelectCompositor("trierarch")
+            // CONTEXT NOTE:
+            // Selector hanya tampil jika kedua compositor tersedia.
+            if (trierarchAvailable && zygoneAvailable) {
+                Row {
+                    TextButton(
+                        onClick = { onSelectCompositor("trierarch") }
+                    ) {
+                        Text(
+                            if (activeCompositor == "trierarch") {
+                                "Trierarch ✓"
+                            } else {
+                                "Trierarch"
+                            }
+                        )
+                    }
+
+                    TextButton(
+                        onClick = { onSelectCompositor("zygone") }
+                    ) {
+                        Text(
+                            if (activeCompositor == "zygone") {
+                                "Zygone ✓"
+                            } else {
+                                "Zygone"
+                            }
+                        )
+                    }
                 }
-            )
+            }
 
-            NavRow(
-                title = "Zygone",
-                icon = Icons.Outlined.Dashboard,
-                tinted = false,
-                value = if (activeCompositor == "zygone") {
-                    "Selected"
-                } else {
-                    null
-                },
-                onClick = {
-                    onSelectCompositor("zygone")
-                }
-            )
-        }
-
-        when (activeCompositor) {
-            "trierarch" -> {
-                TrierarchDisplayAction(
+            when (activeCompositor) {
+                "trierarch" -> TrierarchDisplayAction(
                     running = trierarchRunning,
                     onOpenDisplay = onOpenTrierarch
                 )
-            }
 
-            "zygone" -> {
-                ZygoneDisplayAction()
+                "zygone" -> ZygoneDisplayAction()
             }
         }
     }
@@ -388,196 +398,100 @@ private fun WaylandDisplayCard(
 private fun ZygoneDisplayAction() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-
-    // CONTEXT NOTE:
-    // Zygone binary pada Android host.
     val zygoneBinary = "/data/local/zygone/bin/zygone"
 
-    var zygoneRunning by remember {
-        androidx.compose.runtime.mutableStateOf<Boolean?>(null)
-    }
+    var checking by remember { mutableStateOf(false) }
 
-    var zygonePid by remember {
-        androidx.compose.runtime.mutableStateOf<Int?>(null)
-    }
-
-    var checking by remember {
-        androidx.compose.runtime.mutableStateOf(false)
-    }
-
-    // CONTEXT NOTE:
-    // Status diperiksa sekali ketika action muncul.
-    // Tidak menjalankan daemon atau polling.
-    LaunchedEffect(Unit) {
-        checking = true
-
-        try {
-            val pid = withContext(Dispatchers.IO) {
-                val process = ProcessBuilder(
-                    "su",
-                    "-c",
-                    "$zygoneBinary status"
-                ).redirectErrorStream(true).start()
-
-                val output = process.inputStream
-                    .bufferedReader()
-                    .use { it.readText() }
-                    .trim()
-
-                val exitCode = process.waitFor()
-
-                Log.i(
-                    "ControlPanelWayland",
-                    "Zygone status: exit=$exitCode output=$output"
-                )
-
-                val parsedPid = Regex(
-                    """\brunning,\s*pid\s+(\d+)""",
-                    RegexOption.IGNORE_CASE
-                ).find(output)?.groupValues?.get(1)?.toIntOrNull()
-
-                if (exitCode == 0) parsedPid else null
-            }
-
-            zygonePid = pid
-            zygoneRunning = pid != null
-
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-
-        } catch (e: Exception) {
-            Log.e(
-                "ControlPanelWayland",
-                "Zygone status check failed",
-                e
-            )
-
-            zygonePid = null
-            zygoneRunning = false
-
-        } finally {
-            checking = false
-        }
-    }
-
-    // CONTEXT NOTE:
-    // NavRow menggantikan Surface, Column dan Button.
-    NavRow(
-        title = "Open Zygone Display",
-        icon = Icons.Outlined.Dashboard,
-        tinted = false,
-        external = true,
-        value = when (zygoneRunning) {
-            true -> "PID $zygonePid"
-            false -> "Not running"
-            null -> "Checking"
-        },
+    TextButton(
+        enabled = !checking,
         onClick = {
-            if (!checking) {
-                scope.launch {
-                    checking = true
+            scope.launch {
+                checking = true
 
-                    try {
-                        val pid = withContext(Dispatchers.IO) {
-                            val process = ProcessBuilder(
-                                "su",
-                                "-c",
-                                "$zygoneBinary status"
-                            ).redirectErrorStream(true).start()
+                try {
+                    // CONTEXT NOTE:
+                    // Hanya membuka compositor yang sudah berjalan.
+                    // Tidak menjalankan zygone start.
+                    val result = withContext(Dispatchers.IO) {
+                        val process = ProcessBuilder(
+                            "su",
+                            "-c",
+                            "$zygoneBinary status"
+                        ).redirectErrorStream(true).start()
 
-                            val output = process.inputStream
-                                .bufferedReader()
-                                .use { it.readText() }
-                                .trim()
+                        val output = process.inputStream
+                            .bufferedReader()
+                            .use { it.readText() }
+                            .trim()
 
-                            val exitCode = process.waitFor()
+                        val exitCode = process.waitFor()
 
-                            Log.i(
-                                "ControlPanelWayland",
-                                "Zygone status: exit=$exitCode output=$output"
-                            )
+                        Log.i(
+                            "ControlPanelWayland",
+                            "Zygone status: exit=$exitCode output=$output"
+                        )
 
-                            val parsedPid = Regex(
-                                """\brunning,\s*pid\s+(\d+)""",
-                                RegexOption.IGNORE_CASE
-                            ).find(output)
-                                ?.groupValues
-                                ?.get(1)
-                                ?.toIntOrNull()
+                        val pid = Regex(
+                            """\brunning,\s*pid\s+(\d+)""",
+                            RegexOption.IGNORE_CASE
+                        ).find(output)?.groupValues?.get(1)?.toIntOrNull()
 
-                            if (exitCode == 0) parsedPid else null
-                        }
-
-                        zygonePid = pid
-                        zygoneRunning = pid != null
-
-                        if (pid == null) {
-                            Toast.makeText(
-                                context,
-                                "Zygone compositor is not running.",
-                                Toast.LENGTH_LONG
-                            ).show()
-
-                            return@launch
-                        }
-
-                        // CONTEXT NOTE:
-                        // Hanya membuka display yang sudah aktif.
-                        val showResult = withContext(Dispatchers.IO) {
-                            val process = ProcessBuilder(
+                        if (exitCode == 0 && pid != null) {
+                            val show = ProcessBuilder(
                                 "su",
                                 "-c",
                                 "exec $zygoneBinary show"
                             ).redirectErrorStream(true).start()
 
-                            val output = process.inputStream
+                            val showOutput = show.inputStream
                                 .bufferedReader()
                                 .use { it.readText() }
                                 .trim()
 
-                            val exitCode = process.waitFor()
+                            val showExit = show.waitFor()
 
                             Log.i(
                                 "ControlPanelWayland",
-                                "Zygone show: exit=$exitCode output=$output"
+                                "Zygone show: exit=$showExit output=$showOutput"
                             )
 
-                            Pair(exitCode, output)
+                            if (showExit == 0) null else {
+                                showOutput.ifBlank {
+                                    "Zygone show failed (exit $showExit)"
+                                }
+                            }
+                        } else {
+                            "Zygone compositor is not running."
                         }
+                    }
 
-                        if (showResult.first != 0) {
-                            Toast.makeText(
-                                context,
-                                showResult.second.ifBlank {
-                                    "Zygone show failed (exit ${showResult.first})"
-                                },
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-
-                    } catch (e: Exception) {
-                        Log.e(
-                            "ControlPanelWayland",
-                            "Zygone display action failed",
-                            e
-                        )
-
+                    if (result != null) {
                         Toast.makeText(
                             context,
-                            "Unable to run Zygone: ${e.message}",
+                            result,
                             Toast.LENGTH_LONG
                         ).show()
-
-                    } finally {
-                        checking = false
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("ControlPanelWayland", "Zygone action failed", e)
+
+                    Toast.makeText(
+                        context,
+                        "Unable to run Zygone: ${e.message}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } finally {
+                    checking = false
                 }
             }
         }
-    )
+    ) {
+        Text(
+            if (checking) "Checking..." else "Open Zygone Display"
+        )
+    }
 }
 
 @Composable
@@ -585,23 +499,16 @@ private fun TrierarchDisplayAction(
     running: Boolean,
     onOpenDisplay: () -> Unit
 ) {
-    // CONTEXT NOTE:
-    // Action menggunakan NavRow existing.
-    NavRow(
-        title = "Open Trierarch Display",
-        icon = Icons.Outlined.Dashboard,
-        tinted = false,
-        external = true,
-        value = when {
-            !WaylandServiceConnection.isConnected ->
-                "Connecting"
-
-            running ->
-                "Running"
-
-            else ->
-                "Not running"
-        },
+    TextButton(
+        enabled = WaylandServiceConnection.isConnected && running,
         onClick = onOpenDisplay
-    )
+    ) {
+        Text(
+            when {
+                !WaylandServiceConnection.isConnected -> "Connecting"
+                running -> "Open Trierarch Display"
+                else -> "Trierarch not running"
+            }
+        )
+    }
 }
