@@ -249,7 +249,7 @@ fun ControlPanelScreen(
                 !isBackendAvailable -> ErrorState(modifier = page)
                 !isKernelSupported -> KernelUnsupportedState(page)
                 entries.isEmpty() -> EmptyState(
-                    imageVector = Icons.Outlined.DesktopWindows,
+                    icon = Icons.Outlined.DesktopWindows,
                     title = stringResource(R.string.no_containers_running),
                     description = stringResource(R.string.start_container_first),
                     modifier = page
