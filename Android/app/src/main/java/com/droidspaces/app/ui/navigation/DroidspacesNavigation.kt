@@ -831,36 +831,23 @@ fun DroidspacesNavigation(
                 }
             )
         }
-
         // Wayland display — global single compositor, no container arg needed
-        composable(
-            route = Screen.WaylandDisplay.route,
-            enterTransition = defaultEnterTransition,
-            exitTransition = defaultExitTransition,
-            popEnterTransition = defaultEnterTransition,
-            popExitTransition = defaultExitTransition,
-        ) {
+        composable(Screen.WaylandDisplay.route) {
             val displayContext = LocalContext.current
 
-            // CONTEXT NOTE:
-            // Compatibility route untuk pemanggilan WaylandDisplay lama.
-            // Jangan membuat WaylandSurfaceView di main process.
-            // Surface dan native compositor harus berada di :wayland.
-
             LaunchedEffect(Unit) {
-
                 WaylandServiceConnection.start(displayContext)
 
                 displayContext.startActivity(
                     Intent(
-                       displayContext,
-                       WaylandActivity::class.java
+                        displayContext,
+                        WaylandActivity::class.java
                     ).apply {
-                       addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                        addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                     }
                 )
 
-                // Kembali ke screen sebelumnya setelah Activity dibuka.
+                // Hapus compatibility route dari navigation back stack.
                 navController.popBackStack()
             }
         }
