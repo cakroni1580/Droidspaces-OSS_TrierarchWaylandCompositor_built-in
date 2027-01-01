@@ -260,7 +260,6 @@
     <string name="gpu_access">GPU access</string>
     <string name="gpu_access_description">Mirror GPU nodes into isolated /dev (no full hardware passthrough)</string>
     <string name="gpu_access_comes_with_hardware">Comes with Hardware access</string>
-    <string name="selinux_permissive">SELinux permissive</string>
     <string name="enable_wayland">Configure Wayland</string>
     <string name="enable_wayland_description">Bridge Wayland compositor socket into container (requires compositor in Droidspaces app)</string>
     <string name="wayland_compositor">Wayland Compositor</string>
