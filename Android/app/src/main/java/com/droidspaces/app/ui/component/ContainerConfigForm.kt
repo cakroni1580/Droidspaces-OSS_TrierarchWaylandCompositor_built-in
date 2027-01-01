@@ -259,13 +259,12 @@ fun ContainerConfigForm(
             // A container has one display path, so each of the two switches turns the other off.
             onCheckedChange = { on -> set { it.copy(enableAnland = on, enableZygone = it.enableZygone && !on) } }
         )
-        GroupDivider()
         val waylandAllowed = waylandCompositorEnabled &&
             !state.enableZygone &&
             !state.enableAnland
 
         SwitchItem(
-            icon = Icons.Default.DesktopWindows,
+            icon = Icons.Outlined.DesktopWindows,
             title = context.getString(R.string.enable_wayland),
             summary = when {
                 !waylandCompositorEnabled ->
@@ -288,7 +287,6 @@ fun ContainerConfigForm(
                 )
             }
         )
-        GroupDivider()
         SwitchItem(
             icon = DsIcons.Zygone,
             title = context.getString(R.string.enable_zygone),
