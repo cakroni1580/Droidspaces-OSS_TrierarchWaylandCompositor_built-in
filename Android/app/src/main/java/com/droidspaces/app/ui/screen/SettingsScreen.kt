@@ -97,7 +97,7 @@ import com.droidspaces.app.util.Constants
 import com.droidspaces.app.wayland.WaylandBridge
 import com.droidspaces.app.wayland.WaylandServiceConnection
 import androidx.compose.material.icons.outlined.DesktopWindows
-import com.droidspaces.app.ui.component.GroupDivider
+import androidx.compose.material3.HorizontalDivider
 import com.droidspaces.app.util.ContainerManager
 import com.droidspaces.app.util.ContributorManager
 import com.droidspaces.app.util.DeviceArch
@@ -286,7 +286,6 @@ fun SettingsScreen(
                        }
                    )
                 }
-                GroupDivider()
 
                 val isBackendAvailable = appStateViewModel.isBackendAvailable
                 SwitchItem(
