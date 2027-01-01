@@ -44,20 +44,25 @@ import com.droidspaces.app.ui.viewmodel.SystemStatsViewModel
 import com.droidspaces.app.util.AnlandUtils
 import com.droidspaces.app.util.ContainerOSInfoManager
 import kotlinx.coroutines.launch
-import androidx.compose.ui.platform.LocalContext
-import com.droidspaces.app.R
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.unit.sp
-import com.droidspaces.app.util.Constants
-import com.droidspaces.app.wayland.WaylandServiceConnection
-import com.droidspaces.app.wayland.WaylandNotification
-import com.droidspaces.app.util.PreferencesManager
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.util.Log
 import android.widget.Toast
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.droidspaces.app.util.Constants
+import com.droidspaces.app.util.PreferencesManager
+import com.droidspaces.app.wayland.WaylandServiceConnection
+import com.droidspaces.app.wayland.WaylandNotification
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -249,6 +254,31 @@ fun ControlPanelScreen(
                     state = listState,
                     contentPadding = PaddingValues(top = 8.dp, bottom = bottomBarInset + 4.dp)
                 ) {
+                    if (
+                        Constants.isArm64 &&
+                        isWaylandEnabled &&
+                        hasRunningWayland
+                    ) {
+                        item(key = "wayland_display_card") {
+                            WaylandDisplayCard(
+                                selectedCompositor = selectedCompositor,
+                                trierarchAvailable = hasRunningTrierarch,
+                                zygoneAvailable = hasRunningZygone,
+                                trierarchRunning = WaylandServiceConnection.isRunning,
+                                onSelectCompositor = selectCompositor,
+                                onOpenTrierarch = {
+                                    if (prefsManager.isWaylandCompositorEnabled) {
+                                        onNavigateToWaylandDisplay()
+                                    } else {
+                                        scope.showError(
+                                            snackbarHostState,
+                                            "Wayland compositor is disabled in Settings"
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                    }
                     items(entries, key = { it.key }) { entry ->
                         val name = entry.item.name
                         // A reading comes every two seconds, and only the card it is about draws again
@@ -256,41 +286,6 @@ fun ControlPanelScreen(
                         AnimatedListEntry(entry) {
                             RunningContainerCard(name, live, live == null && !ContainerOSInfoManager.noAnswer, onNavigateToContainerDetails, onNavigateToTerminal, openAnland, addressCopied)
                         }
-                        // Wayland display card — shown on arm64 when compositor is running
-                        val hasWaylandContainer = runningContainers.any {
-                            it.enableWayland && !it.enableAnland
-                        }
-                        if (
-                           Constants.isArm64 &&
-                               isWaylandEnabled &&
-                               hasRunningWayland
-                        ) {
-                           WaylandDisplayCard(
-                           selectedCompositor = selectedCompositor,
-
-                           trierarchAvailable = hasRunningTrierarch,
-                           zygoneAvailable = hasRunningZygone,
-
-                           trierarchRunning = WaylandServiceConnection.isRunning,
-                           onSelectCompositor = selectCompositor,
-
-                           onOpenTrierarch = {
-                               if (prefsManager.isWaylandCompositorEnabled) {
-                                   onNavigateToWaylandDisplay()
-                               } else {
-                                   Log.i(
-                                       "ControlPanelWayland",
-                                       "Display launch ignored: Wayland disabled in Settings"
-                                   )
-
-                                   scope.showError(
-                                       snackbarHostState,
-                                       "Wayland compositor is disabled in Settings"
-                                   )
-                                }
-                             }
-                          )
-                       }
                     }
                 }
             }
