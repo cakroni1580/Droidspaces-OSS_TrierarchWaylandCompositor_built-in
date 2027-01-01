@@ -50,10 +50,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -244,7 +248,7 @@ fun ControlPanelScreen(
                 !isBackendAvailable -> ErrorState(modifier = page)
                 !isKernelSupported -> KernelUnsupportedState(page)
                 entries.isEmpty() -> EmptyState(
-                    icon = Icons.Outlined.Dashboard,
+                    imageVector = Icons.Outlined.DesktopWindows,
                     title = stringResource(R.string.no_containers_running),
                     description = stringResource(R.string.start_container_first),
                     modifier = page
@@ -313,82 +317,98 @@ private fun WaylandDisplayCard(
         else -> selectedCompositor
     }
 
-    // CONTEXT NOTE:
-    // Komponen lokal Material 3, tanpa custom settings UI.
+    val compositorName = when (activeCompositor) {
+        "zygone" -> "Zygone"
+        else -> "Trierarch"
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .padding(
+                horizontal = 16.dp,
+                vertical = 4.dp
+            ),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+        ),
+        shape = MaterialTheme.shapes.extraLarge
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+
             Row(
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Dashboard,
                     contentDescription = null,
-                    modifier = Modifier.padding(end = 12.dp)
+                    tint = MaterialTheme.colorScheme.primary
                 )
 
-                Column {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Text(
                         text = "Wayland Display",
-                        style = MaterialTheme.typography.titleMedium
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
 
                     Text(
-                        text = if (activeCompositor == "zygone") {
-                            "Zygone compositor"
-                        } else {
-                            "Trierarch compositor"
-                        },
+                        text = "$compositorName compositor",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            // CONTEXT NOTE:
-            // Selector hanya tampil jika kedua compositor tersedia.
             if (trierarchAvailable && zygoneAvailable) {
-                Row {
-                    TextButton(
-                        onClick = { onSelectCompositor("trierarch") }
-                    ) {
-                        Text(
-                            if (activeCompositor == "trierarch") {
-                                "Trierarch ✓"
-                            } else {
-                                "Trierarch"
-                            }
-                        )
-                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = activeCompositor == "trierarch",
+                        onClick = {
+                            onSelectCompositor("trierarch")
+                        },
+                        label = {
+                            Text("Trierarch")
+                        }
+                    )
 
-                    TextButton(
-                        onClick = { onSelectCompositor("zygone") }
-                    ) {
-                        Text(
-                            if (activeCompositor == "zygone") {
-                                "Zygone ✓"
-                            } else {
-                                "Zygone"
-                            }
-                        )
-                    }
+                    FilterChip(
+                        selected = activeCompositor == "zygone",
+                        onClick = {
+                            onSelectCompositor("zygone")
+                        },
+                        label = {
+                            Text("Zygone")
+                        }
+                    )
                 }
             }
 
             when (activeCompositor) {
-                "trierarch" -> TrierarchDisplayAction(
-                    running = trierarchRunning,
-                    onOpenDisplay = onOpenTrierarch
-                )
+                "trierarch" -> {
+                    TrierarchDisplayAction(
+                        running = trierarchRunning,
+                        onOpenDisplay = onOpenTrierarch
+                    )
+                }
 
-                "zygone" -> ZygoneDisplayAction()
+                "zygone" -> {
+                    ZygoneDisplayAction()
+                }
             }
         }
     }
@@ -402,7 +422,8 @@ private fun ZygoneDisplayAction() {
 
     var checking by remember { mutableStateOf(false) }
 
-    TextButton(
+    FilledTonalButton(
+        modifier = Modifier.fillMaxWidth(),
         enabled = !checking,
         onClick = {
             scope.launch {
@@ -489,7 +510,11 @@ private fun ZygoneDisplayAction() {
         }
     ) {
         Text(
-            if (checking) "Checking..." else "Open Zygone Display"
+            text = if (checking) {
+                "Checking..."
+            } else {
+                "Open Zygone Display"
+            }
         )
     }
 }
@@ -499,15 +524,18 @@ private fun TrierarchDisplayAction(
     running: Boolean,
     onOpenDisplay: () -> Unit
 ) {
-    TextButton(
-        enabled = WaylandServiceConnection.isConnected && running,
+    val connected = WaylandServiceConnection.isConnected
+
+    FilledTonalButton(
+        modifier = Modifier.fillMaxWidth(),
+        enabled = connected && running,
         onClick = onOpenDisplay
     ) {
         Text(
-            when {
-                !WaylandServiceConnection.isConnected -> "Connecting"
-                running -> "Open Trierarch Display"
-                else -> "Trierarch not running"
+            text = when {
+                !connected -> "Connecting"
+                !running -> "Trierarch not running"
+                else -> "Open Trierarch Display"
             }
         )
     }
