@@ -101,9 +101,9 @@ fun ControlPanelScreen(
     }
 
     var selectedCompositor by remember {
-        mutableStateOf(
-             compositorPrefs.getString("selected_compositor", "trierarch")
-                 ?: "trierarch"
+        androidx.compose.runtime.mutableStateOf(
+            compositorPrefs.getString("selected_compositor", "trierarch")
+                ?: "trierarch"
         )
     }
 
@@ -191,7 +191,7 @@ fun ControlPanelScreen(
 
     // Starts over whenever another set of containers runs, and stops while nobody looks
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(context) {
+    androidx.compose.runtime.DisposableEffect(context) {
         WaylandServiceConnection.connect(context)
 
         onDispose {
@@ -303,14 +303,6 @@ fun ControlPanelScreen(
     }
 }
 
-// BEFORE:
-// Selector Trierarch/Zygone selalu tampil.
-
-// AFTER:
-// CONTEXT NOTE:
-// Selector hanya muncul ketika kedua compositor aktif.
-// Jika hanya satu aktif, langsung tampilkan action compositor tersebut.
-
 @Composable
 private fun WaylandDisplayCard(
     selectedCompositor: String,
@@ -322,9 +314,6 @@ private fun WaylandDisplayCard(
 ) {
     val showSelector = trierarchAvailable && zygoneAvailable
 
-    // CONTEXT NOTE:
-    // Resolve langsung agar UI tidak menunggu LaunchedEffect
-    // menyimpan pilihan otomatis ke SharedPreferences.
     val activeCompositor = when {
         trierarchAvailable && !zygoneAvailable ->
             "trierarch"
@@ -335,101 +324,66 @@ private fun WaylandDisplayCard(
         else -> selectedCompositor
     }
 
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outlineVariant
-        ),
-        modifier = Modifier.fillMaxWidth(),
-        tonalElevation = 1.dp
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+    // CONTEXT NOTE:
+    // Menggunakan group UI yang sama dengan RunningContainerCard.
+    SettingsGroup {
+
+        GroupRow(
+            title = "Wayland Display",
+            modifier = Modifier.groupRow(),
+            leading = {
                 Icon(
-                    imageVector = Icons.Default.DesktopWindows,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(26.dp)
+                    imageVector = Icons.Outlined.Dashboard,
+                    contentDescription = null
                 )
+            },
+            supporting = when (activeCompositor) {
+                "zygone" -> "Zygone compositor"
+                else -> "Trierarch compositor"
+            }
+        )
 
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "Wayland Display",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-
-                    Text(
-                        text = if (showSelector) {
-                            "Select the compositor used by the display"
-                        } else {
-                            "Active compositor: ${
-                                if (activeCompositor == "zygone")
-                                    "Zygone"
-                                else
-                                    "Trierarch"
-                            }"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+        // Selector hanya tampil jika kedua compositor tersedia.
+        if (showSelector) {
+            NavRow(
+                title = "Trierarch",
+                icon = Icons.Outlined.Dashboard,
+                tinted = false,
+                value = if (activeCompositor == "trierarch") {
+                    "Selected"
+                } else {
+                    null
+                },
+                onClick = {
+                    onSelectCompositor("trierarch")
                 }
+            )
+
+            NavRow(
+                title = "Zygone",
+                icon = Icons.Outlined.Dashboard,
+                tinted = false,
+                value = if (activeCompositor == "zygone") {
+                    "Selected"
+                } else {
+                    null
+                },
+                onClick = {
+                    onSelectCompositor("zygone")
+                }
+            )
+        }
+
+        when (activeCompositor) {
+            "trierarch" -> {
+                TrierarchDisplayAction(
+                    running = trierarchRunning,
+                    onOpenDisplay = onOpenTrierarch
+                )
             }
 
-            // CONTEXT NOTE:
-            // Selector manual hanya diperlukan jika kedua
-            // compositor tersedia dari container yang running.
-            if (showSelector) {
-                Text(
-                    "Compositor",
-                    style = MaterialTheme.typography.labelLarge
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = activeCompositor == "trierarch",
-                        onClick = {
-                            onSelectCompositor("trierarch")
-                        },
-                        label = { Text("Trierarch") },
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    FilterChip(
-                        selected = activeCompositor == "zygone",
-                        onClick = {
-                            onSelectCompositor("zygone")
-                        },
-                        label = { Text("Zygone") },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            // CONTEXT NOTE:
-            // Action tetap menggunakan implementasi masing-masing.
-            when (activeCompositor) {
-                "trierarch" -> {
-                    TrierarchDisplayAction(
-                        running = trierarchRunning,
-                        onOpenDisplay = onOpenTrierarch
-                    )
-                }
-
-                "zygone" -> {
-                    ZygoneDisplayAction()
-                }
+            "zygone" -> {
+                ZygoneDisplayAction()
             }
         }
     }
@@ -441,25 +395,24 @@ private fun ZygoneDisplayAction() {
     val scope = rememberCoroutineScope()
 
     // CONTEXT NOTE:
-    // Zygone v1.6.0 binary pada Android host.
-    // Integrasi container tetap ditangani oleh zygone.c.
+    // Zygone binary pada Android host.
     val zygoneBinary = "/data/local/zygone/bin/zygone"
 
     var zygoneRunning by remember {
-        mutableStateOf<Boolean?>(null)
+        androidx.compose.runtime.mutableStateOf<Boolean?>(null)
     }
 
     var zygonePid by remember {
-        mutableStateOf<Int?>(null)
+        androidx.compose.runtime.mutableStateOf<Int?>(null)
     }
 
     var checking by remember {
-        mutableStateOf(false)
+        androidx.compose.runtime.mutableStateOf(false)
     }
 
     // CONTEXT NOTE:
-    // Periksa status sekali saat card Zygone muncul.
-    // Tidak menjalankan daemon, takeover, atau polling.
+    // Status diperiksa sekali ketika action muncul.
+    // Tidak menjalankan daemon atau polling.
     LaunchedEffect(Unit) {
         checking = true
 
@@ -512,44 +465,24 @@ private fun ZygoneDisplayAction() {
         }
     }
 
-    Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = when (zygoneRunning) {
-                    true -> MaterialTheme.colorScheme.primary
-                    false -> MaterialTheme.colorScheme.error
-                    null -> MaterialTheme.colorScheme.outlineVariant
-                },
-                modifier = Modifier.size(7.dp)
-            ) {}
-
-            Text(
-                text = when (zygoneRunning) {
-                    true -> "Zygone running • PID $zygonePid"
-                    false -> "Zygone compositor is not running"
-                    null -> "Checking Zygone status..."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        Button(
-            onClick = {
-                if (checking) return@Button
-
+    // CONTEXT NOTE:
+    // NavRow menggantikan Surface, Column dan Button.
+    NavRow(
+        title = "Open Zygone Display",
+        icon = Icons.Outlined.Dashboard,
+        tinted = false,
+        external = true,
+        value = when (zygoneRunning) {
+            true -> "PID $zygonePid"
+            false -> "Not running"
+            null -> "Checking"
+        },
+        onClick = {
+            if (!checking) {
                 scope.launch {
                     checking = true
 
                     try {
-                        // CONTEXT NOTE:
-                        // Validasi status sebelum menjalankan show.
                         val pid = withContext(Dispatchers.IO) {
                             val process = ProcessBuilder(
                                 "su",
@@ -572,7 +505,10 @@ private fun ZygoneDisplayAction() {
                             val parsedPid = Regex(
                                 """\brunning,\s*pid\s+(\d+)""",
                                 RegexOption.IGNORE_CASE
-                            ).find(output)?.groupValues?.get(1)?.toIntOrNull()
+                            ).find(output)
+                                ?.groupValues
+                                ?.get(1)
+                                ?.toIntOrNull()
 
                             if (exitCode == 0) parsedPid else null
                         }
@@ -591,8 +527,7 @@ private fun ZygoneDisplayAction() {
                         }
 
                         // CONTEXT NOTE:
-                        // Hanya menampilkan desktop yang menunggu.
-                        // Tidak menjalankan daemon atau takeover.
+                        // Hanya membuka display yang sudah aktif.
                         val showResult = withContext(Dispatchers.IO) {
                             val process = ProcessBuilder(
                                 "su",
@@ -645,81 +580,33 @@ private fun ZygoneDisplayAction() {
                         checking = false
                     }
                 }
-            },
-            enabled = !checking,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            if (checking) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp
-                )
-            } else {
-                Icon(
-                    Icons.Default.OpenInNew,
-                    contentDescription = null
-                )
             }
-
-            Spacer(Modifier.width(8.dp))
-
-            Text(
-                if (checking) "Checking Zygone..."
-                else "Tap to Open Display"
-            )
         }
-    }
-} // END ZygoneDisplayAction
-
-// CONTEXT NOTE:
-// TrierarchDisplayAction tetap berada di top-level,
-// bukan di dalam ZygoneDisplayAction.
+    )
+}
 
 @Composable
 private fun TrierarchDisplayAction(
     running: Boolean,
     onOpenDisplay: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = if (running) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.error
-                },
-                modifier = Modifier.size(7.dp)
-            ) {}
+    // CONTEXT NOTE:
+    // Action menggunakan NavRow existing.
+    NavRow(
+        title = "Open Trierarch Display",
+        icon = Icons.Outlined.Dashboard,
+        tinted = false,
+        external = true,
+        value = when {
+            !WaylandServiceConnection.isConnected ->
+                "Connecting"
 
-            Text(
-                text = when {
-                    !WaylandServiceConnection.isConnected ->
-                        "Connecting to Wayland service..."
+            running ->
+                "Running"
 
-                running ->
-                    "Trierarch compositor active"
-
-                else ->
-                    "Trierarch compositor is not running"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        Button(
-            onClick = onOpenDisplay,
-            enabled = true,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(Icons.Default.OpenInNew, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("Tap to Open Display")
-        }
-    }
+            else ->
+                "Not running"
+        },
+        onClick = onOpenDisplay
+    )
 }
-
