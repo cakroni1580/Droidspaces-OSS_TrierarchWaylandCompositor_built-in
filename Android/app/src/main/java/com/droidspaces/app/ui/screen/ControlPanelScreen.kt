@@ -66,6 +66,7 @@ import com.droidspaces.app.util.Constants
 import com.droidspaces.app.util.PreferencesManager
 import com.droidspaces.app.wayland.WaylandServiceConnection
 import com.droidspaces.app.wayland.WaylandNotification
+import androidx.compose.material.icons.outlined.DesktopWindows
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -347,7 +348,7 @@ private fun WaylandDisplayCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Dashboard,
+                    imageVector = Icons.Outlined.DesktopWindows,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary
                 )
