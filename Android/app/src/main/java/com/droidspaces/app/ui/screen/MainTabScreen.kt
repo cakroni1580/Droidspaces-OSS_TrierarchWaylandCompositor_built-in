@@ -406,21 +406,6 @@ fun MainTabScreen(
                             )
                         }
                     }
-
-                    TabItem.ControlPanel -> {
-                        PullToRefreshWrapper(onRefresh = { performRefresh(TabItem.ControlPanel) }) {
-                            ControlPanelScreen(
-                                isBackendAvailable = isBackendAvailable,
-                                isRootAvailable = appStateViewModel.isRootAvailable,
-                                isKernelSupported = isKernelSupported,
-                                containerViewModel = containerViewModel,
-                                onNavigateToContainerDetails = onNavigateToContainerDetails,
-                                onNavigateToTerminal = onNavigateToTerminal,
-                                bottomBarInset = bottomBarHeight,
-                                onNavigateToWaylandDisplay = onNavigateToWaylandDisplay,
-                            )
-                        }
-                    }
                 }
 
                 TabItem.ControlPanel -> {
@@ -435,6 +420,7 @@ fun MainTabScreen(
                             onNavigateToTerminal = onNavigateToTerminal,
                             bottomBarInset = bottomBarHeight,
                             listState = lists[page]
+                            onNavigateToWaylandDisplay = onNavigateToWaylandDisplay,
                         )
                     }
                 }
