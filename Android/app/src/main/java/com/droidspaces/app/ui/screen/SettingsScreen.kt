@@ -97,7 +97,6 @@ import com.droidspaces.app.util.Constants
 import com.droidspaces.app.wayland.WaylandBridge
 import com.droidspaces.app.wayland.WaylandServiceConnection
 import androidx.compose.material.icons.outlined.DesktopWindows
-import androidx.compose.material3.HorizontalDivider
 import com.droidspaces.app.util.ContainerManager
 import com.droidspaces.app.util.ContributorManager
 import com.droidspaces.app.util.DeviceArch
@@ -234,7 +233,6 @@ fun SettingsScreen(
                 //
                 // Do not call WaylandBridge.start()/stop() directly from this process.
                 if (Constants.isArm64) {
-                    GroupDivider()
 
                     SwitchItem(
                        icon = Icons.Outlined.DesktopWindows,
