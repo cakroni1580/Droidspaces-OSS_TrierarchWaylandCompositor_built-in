@@ -93,11 +93,11 @@ import com.droidspaces.app.ui.util.showError
 import com.droidspaces.app.ui.viewmodel.AppStateViewModel
 import com.droidspaces.app.ui.viewmodel.BackendUpdate
 import com.droidspaces.app.util.Contributor
-import com.droidspaces.app.util.PreferencesManager
-import com.droidspaces.app.util.LocaleHelper
 import com.droidspaces.app.util.Constants
 import com.droidspaces.app.wayland.WaylandBridge
 import com.droidspaces.app.wayland.WaylandServiceConnection
+import androidx.compose.material.icons.outlined.DesktopWindows
+import com.droidspaces.app.ui.component.GroupDivider
 import com.droidspaces.app.util.ContainerManager
 import com.droidspaces.app.util.ContributorManager
 import com.droidspaces.app.util.DeviceArch
@@ -237,7 +237,7 @@ fun SettingsScreen(
                     GroupDivider()
 
                     SwitchItem(
-                       icon = Icons.Default.DesktopWindows,
+                       icon = Icons.Outlined.DesktopWindows,
                        title = context.getString(R.string.wayland_compositor),
 
                     // Runtime status comes from IPC, not local JNI state.
