@@ -389,23 +389,6 @@ fun MainTabScreen(
                             listState = lists[page]
                         )
                     }
-
-                    TabItem.Containers -> {
-                        PullToRefreshWrapper(onRefresh = { performRefresh(TabItem.Containers) }) {
-                            ContainersScreen(
-                                isBackendAvailable = isBackendAvailable,
-                                isRootAvailable = appStateViewModel.isRootAvailable,
-                                isKernelSupported = isKernelSupported,
-                                onNavigateToInstallation = onNavigateToContainerInstallation,
-                                onNavigateToEditContainer = onNavigateToEditContainer,
-                                onNavigateToContainerDetails = onNavigateToContainerDetails,
-                                containerViewModel = containerViewModel,
-                                expandedContainerName = expandedContainerName,
-                                onExpandedContainerNameChange = { expandedContainerName = it },
-                                bottomBarInset = bottomBarHeight
-                            )
-                        }
-                    }
                 }
 
                 TabItem.ControlPanel -> {
@@ -419,8 +402,8 @@ fun MainTabScreen(
                             onNavigateToContainerDetails = onNavigateToContainerDetails,
                             onNavigateToTerminal = onNavigateToTerminal,
                             bottomBarInset = bottomBarHeight,
-                            listState = lists[page]
                             onNavigateToWaylandDisplay = onNavigateToWaylandDisplay,
+                            listState = lists[page]
                         )
                     }
                 }
@@ -455,7 +438,7 @@ private fun HomeTabContent(
     var refreshTrigger by remember { mutableStateOf(0) }
 
     // Taps on a healthy status card do nothing useful, so count them for the
-    // easter egg. Reset whenever the backend state changes so a tap that was
+    // easter egg. Reset whenever the backendat was
     // meant for the installer never lands on YouTube instead.
     var idleTaps by remember(droidspacesStatus) { mutableStateOf(0) }
 
