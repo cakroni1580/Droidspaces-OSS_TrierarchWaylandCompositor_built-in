@@ -65,6 +65,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.compose.material3.FilterChip
 import com.droidspaces.app.R
 import com.droidspaces.app.ui.theme.DsIcons
 import com.droidspaces.app.ui.util.FocusUtils
@@ -77,6 +78,7 @@ import com.droidspaces.app.util.ResourceLimits
 import com.droidspaces.app.util.ValidationUtils
 import com.droidspaces.app.util.openUrl
 import kotlin.math.roundToInt
+import com.droidspaces.app.util.PreferencesManager
 import kotlinx.coroutines.launch
 
 /**
@@ -97,6 +99,9 @@ fun ContainerConfigForm(
     errors: ConfigErrors,
 ) {
     val context = LocalContext.current
+    val prefsManager = remember { PreferencesManager.getInstance(context) }
+    val waylandCompositorEnabled by prefsManager.waylandCompositorEnabledFlow
+        .collectAsState(initial = prefsManager.isWaylandCompositorEnabled)
     val clearFocus = rememberClearFocus()
     var showHwAccessDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -135,10 +140,18 @@ fun ContainerConfigForm(
     // single state write so the Edit screen sees one change, not several.
     // Keyed on gpu too, so turning GPU or Hardware Access off takes Anland
     // down with it instead of leaving it checked behind a greyed switch.
-    LaunchedEffect(caps, isSeccompDisabled, state.netMode, gpu) {
-        var s = HostCapabilities.coerce(caps, state)
-        // Asked of the corrected value: the pass above may just have cleared the flags.
-        if (seccompOff(s.privileged) && usernsSupported) s = s.copy(allowSandboxing = true)
+    LaunchedEffect(caps, state, waylandCompositorEnabled, usernsSupported) {
+        var s = HostCapabilities.coerce(
+            caps,
+            state,
+            waylandCompositorEnabled
+        )
+
+        // Apply the seccomp correction to the already-normalized state.
+        if (seccompOff(s.privileged) && usernsSupported) {
+            s = s.copy(allowSandboxing = true)
+        }
+
         if (s != state) onStateChange(s)
     }
 
@@ -246,6 +259,36 @@ fun ContainerConfigForm(
             // A container has one display path, so each of the two switches turns the other off.
             onCheckedChange = { on -> set { it.copy(enableAnland = on, enableZygone = it.enableZygone && !on) } }
         )
+        GroupDivider()
+        val waylandAllowed = waylandCompositorEnabled &&
+            !state.enableZygone &&
+            !state.enableAnland
+
+        SwitchItem(
+            icon = Icons.Default.DesktopWindows,
+            title = context.getString(R.string.enable_wayland),
+            summary = when {
+                !waylandCompositorEnabled ->
+                    context.getString(R.string.wayland_compositor_stopped)
+
+                else ->
+                    context.getString(R.string.enable_wayland_description)
+            },
+            checked = state.enableWayland,
+            enabled = waylandAllowed,
+            onCheckedChange = {
+                clearFocus()
+
+                // Trierarch adalah compositor default untuk Wayland.
+                onStateChange(
+                    state.copy(
+                        enableWayland = it,
+                        compositor = "trierarch"
+                    )
+                )
+            }
+        )
+        GroupDivider()
         SwitchItem(
             icon = DsIcons.Zygone,
             title = context.getString(R.string.enable_zygone),

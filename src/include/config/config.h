@@ -126,6 +126,7 @@ struct ds_config {
   int selinux_permissive; /* --selinux-permissive */
   int sandboxing_allowed; /* --allow-sandboxing */
   int allow_vts;          /* --allow-vts: leave host VTs unmasked in hw mode */
+  int wayland;             /* --wayland (Android only) */
   int allow_swap;    /* --allow-swap: a memory-limited container may use swap */
   int swap_uncapped; /* runtime, never saved: no swap cap is in force */
   int net_bridgeless;  /* Probe result: no CONFIG_BRIDGE, use PTP NAT */

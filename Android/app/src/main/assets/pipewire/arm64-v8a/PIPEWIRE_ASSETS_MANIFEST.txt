@@ -1,0 +1,10 @@
+Trierarch Android PipeWire runtime bundle
+Architecture: arm64-v8a
+PipeWire: Termux package 1.4.9-1
+WirePlumber: Termux package 0.5.13
+AAudio sink source revision: 0543368d3262e098b92ff0305e149ff0d1fce3e1
+Runtime executables are packaged under bin/; shared libraries and SPA plugins
+are packaged under lib/. WirePlumber data is packaged in share/.
+
+The upstream AAudio sink executable is normalized to bin/aaudio-sink.
+See pipewire-host/README.md for third-party source and license attribution.

@@ -21,6 +21,8 @@ data class ContainerConfigState(
     val enableHwAccess: Boolean = false,
     val enableGpuMode: Boolean = false,
     val enableAnland: Boolean = false,
+    val enableWayland: Boolean = false,
+    val compositor: String = "trierarch",
     val enableZygone: Boolean = false,
     val selinuxPermissive: Boolean = false,
     val allowSandboxing: Boolean = false,
@@ -59,6 +61,8 @@ fun ContainerInfo.toConfigState(): ContainerConfigState = ContainerConfigState(
     enableHwAccess = enableHwAccess,
     enableGpuMode = enableGpuMode,
     enableAnland = enableAnland,
+    enableWayland = enableWayland,
+    compositor = compositor.ifBlank { "trierarch" },
     enableZygone = enableZygone,
     selinuxPermissive = selinuxPermissive,
     allowSandboxing = allowSandboxing,
@@ -99,6 +103,10 @@ fun ContainerInfo.withConfig(state: ContainerConfigState): ContainerInfo = copy(
     enableHwAccess = state.enableHwAccess,
     enableGpuMode = state.enableGpuMode,
     enableAnland = state.enableAnland,
+    enableWayland = state.enableWayland,
+    compositor = state.compositor
+        .takeIf { it == "trierarch" || it == "zygone" }
+        ?: "trierarch",
     enableZygone = state.enableZygone,
     selinuxPermissive = state.selinuxPermissive,
     allowSandboxing = state.allowSandboxing,

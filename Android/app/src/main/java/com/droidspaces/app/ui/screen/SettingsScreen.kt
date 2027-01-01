@@ -93,6 +93,12 @@ import com.droidspaces.app.ui.util.showError
 import com.droidspaces.app.ui.viewmodel.AppStateViewModel
 import com.droidspaces.app.ui.viewmodel.BackendUpdate
 import com.droidspaces.app.util.Contributor
+import com.droidspaces.app.util.PreferencesManager
+import com.droidspaces.app.util.LocaleHelper
+import com.droidspaces.app.util.Constants
+import com.droidspaces.app.wayland.WaylandBridge
+import com.droidspaces.app.wayland.WaylandServiceConnection
+import com.droidspaces.app.util.ContainerManager
 import com.droidspaces.app.util.ContributorManager
 import com.droidspaces.app.util.DeviceArch
 import com.droidspaces.app.util.HostCapabilities
@@ -155,6 +161,31 @@ fun SettingsScreen(
     var showSystemPathWarning by remember { mutableStateOf(false) }
     val treatAs64Bit by prefsManager.treatAs64BitFlow
         .collectAsStateWithLifecycle(initialValue = prefsManager.treatAs64Bit)
+    // Desired compositor state, persisted in SharedPreferences.
+    val isWaylandEnabled by prefsManager.waylandCompositorEnabledFlow
+        .collectAsStateWithLifecycle(
+            initialValue = prefsManager.isWaylandCompositorEnabled
+        )
+
+    // Runtime state received from the :wayland process via Messenger IPC.
+    val isWaylandRunning = WaylandServiceConnection.isRunning
+    val isWaylandConnected = WaylandServiceConnection.isConnected
+
+    // Bind to the remote service while SettingsScreen is active.
+    // Binding does not start the native compositor.
+    DisposableEffect(context.applicationContext) {
+        val appContext = context.applicationContext
+
+        if (Constants.isArm64) {
+            WaylandServiceConnection.connect(appContext)
+        }
+
+        onDispose {
+            if (Constants.isArm64) {
+                WaylandServiceConnection.disconnect()
+            }
+        }
+    }
 
     // Listen for locale changes and sync daemon mode from disk
     LaunchedEffect(Unit) {
@@ -195,6 +226,68 @@ fun SettingsScreen(
                         scope.launch { prefsManager.setDaemonModeEnabled(checked) }
                     }
                 )
+
+                // Wayland Compositor Toggle (ARM64 only)
+                //
+                // Native compositor lifecycle is owned by the foreground service
+                // running inside the dedicated :wayland process.
+                //
+                // Do not call WaylandBridge.start()/stop() directly from this process.
+                if (Constants.isArm64) {
+                    GroupDivider()
+
+                    SwitchItem(
+                       icon = Icons.Default.DesktopWindows,
+                       title = context.getString(R.string.wayland_compositor),
+
+                    // Runtime status comes from IPC, not local JNI state.
+                    summary = when {
+                       isWaylandRunning ->
+                          "Wayland compositor is running"
+
+                       isWaylandEnabled && !isWaylandConnected ->
+                          "Connecting to Wayland service"
+
+                       else ->
+                          context.getString(R.string.wayland_compositor_stopped)
+                     },
+
+                     checked = isWaylandEnabled,
+                     enabled = isRootAvailable,
+
+                     onCheckedChange = { checked ->
+                         scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                ContainerManager.syncWaylandContainerConfigs(
+                                    enabled = checked
+                                )
+                            }
+
+                            if (result.isSuccess) {
+                                prefsManager.isWaylandCompositorEnabled = checked
+
+                                if (checked) {
+                                    WaylandServiceConnection.start(
+                                        context = context.applicationContext
+                                    )
+                                } else {
+                                    WaylandServiceConnection.stop(
+                                        context = context.applicationContext
+                                    )
+                                }
+                             } else {
+                                android.util.Log.e(
+                                    "SettingsScreen",
+                                    "Failed to synchronize Wayland container configs",
+                                    result.exceptionOrNull()
+                                )
+                             }   
+                          }
+                       }
+                   )
+                }
+                GroupDivider()
+
                 val isBackendAvailable = appStateViewModel.isBackendAvailable
                 SwitchItem(
                     icon = Icons.Outlined.Link,

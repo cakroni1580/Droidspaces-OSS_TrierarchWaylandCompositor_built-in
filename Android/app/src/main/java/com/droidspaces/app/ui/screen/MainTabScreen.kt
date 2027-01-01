@@ -128,6 +128,7 @@ fun MainTabScreen(
     onNavigateToEditContainer: (String) -> Unit = {},
     onNavigateToContainerDetails: (String) -> Unit = {},
     onNavigateToTerminal: (String) -> Unit = {},
+    onNavigateToWaylandDisplay: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -387,6 +388,38 @@ fun MainTabScreen(
                             bottomBarInset = bottomBarHeight,
                             listState = lists[page]
                         )
+                    }
+
+                    TabItem.Containers -> {
+                        PullToRefreshWrapper(onRefresh = { performRefresh(TabItem.Containers) }) {
+                            ContainersScreen(
+                                isBackendAvailable = isBackendAvailable,
+                                isRootAvailable = appStateViewModel.isRootAvailable,
+                                isKernelSupported = isKernelSupported,
+                                onNavigateToInstallation = onNavigateToContainerInstallation,
+                                onNavigateToEditContainer = onNavigateToEditContainer,
+                                onNavigateToContainerDetails = onNavigateToContainerDetails,
+                                containerViewModel = containerViewModel,
+                                expandedContainerName = expandedContainerName,
+                                onExpandedContainerNameChange = { expandedContainerName = it },
+                                bottomBarInset = bottomBarHeight
+                            )
+                        }
+                    }
+
+                    TabItem.ControlPanel -> {
+                        PullToRefreshWrapper(onRefresh = { performRefresh(TabItem.ControlPanel) }) {
+                            ControlPanelScreen(
+                                isBackendAvailable = isBackendAvailable,
+                                isRootAvailable = appStateViewModel.isRootAvailable,
+                                isKernelSupported = isKernelSupported,
+                                containerViewModel = containerViewModel,
+                                onNavigateToContainerDetails = onNavigateToContainerDetails,
+                                onNavigateToTerminal = onNavigateToTerminal,
+                                bottomBarInset = bottomBarHeight,
+                                onNavigateToWaylandDisplay = onNavigateToWaylandDisplay,
+                            )
+                        }
                     }
                 }
 

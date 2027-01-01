@@ -103,6 +103,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
+import androidx.compose.ui.window.Dialog
+import com.droidspaces.app.wayland.WaylandBridge
 
 /** The Containers tab: a card for every container, and the button that adds one. */
 @Composable

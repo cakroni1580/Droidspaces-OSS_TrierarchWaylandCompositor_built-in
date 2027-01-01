@@ -570,6 +570,11 @@ int internal_boot(struct ds_config *cfg) {
     ds_log("Setting up %d custom bind mount(s)...", cfg->bind_count);
   if (!cfg->unprivileged) /* after the pivot in that mode, see step 28 */
     setup_custom_binds(cfg, ".");
+  
+  if (is_android() && cfg->wayland) {
+          ds_log("[Wayland] selected compositor: trierarch");
+          ds_setup_wayland_socket();
+  }
 
   /* 19. pivot_root with MS_MOVE+chroot fallback for ramfs/rootfs environments
    * (e.g. Android recovery) where pivot_root(2) always returns EINVAL because
@@ -726,6 +731,15 @@ int internal_boot(struct ds_config *cfg) {
     setup_custom_binds(cfg, "");
     fix_networking_rootfs(cfg);
     ds_setup_parked_sockets(cfg);
+  }
+
+  if (is_android() &&
+      cfg->wayland) {
+
+      if (ds_start_dmabuf_device_report() < 0) {
+          ds_warn("[Wayland][DMA-BUF] device report failed; "
+                  "continuing container boot without confirmed feedback");
+      }
   }
 
   /* 29. Set container identity for systemd/openrc */

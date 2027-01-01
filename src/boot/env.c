@@ -68,6 +68,8 @@ void ds_env_boot_setup(struct ds_config *cfg) {
   clearenv();
   set_container_defaults(term_buf);
 
+  ds_wayland_env_restore(cfg);
+  
   /* Standard Linux LANG default */
   setenv("LANG", "en_US.UTF-8", 0);
 
@@ -104,6 +106,7 @@ void ds_env_save(const char *path, struct ds_config *cfg) {
     fprintf(f, "'\n");
   }
 
+  ds_wayland_env_save(f, cfg);
   if (ds_mount_api_shim_wanted(cfg))
     fprintf(f, "export LIBMOUNT_FORCE_MOUNT2='always'\n");
 

@@ -8,6 +8,18 @@
 #ifndef DS_ANDROID_ANDROID_H
 #define DS_ANDROID_ANDROID_H
 
+
+/* Wayland compositor paths (Android only — compositor runs inside Droidspaces app) */
+/* Host-side socket created by libwayland-compositor.so in the app's data dir.
+ * The droidspaces binary bind-mounts it into the container's /run/user/0. */
+#define DS_APP_SRC      "/data/data/com.droidspaces.app/files"
+#define DS_APP_DST  "mnt/Droidspaces/files"
+#define DS_WL_APP_SRC DS_APP_SRC "/wayland/runtime"
+#define DS_WL_APP_DST  "run/wayland/runtime"
+#define DS_WL_SRC_SOCKET DS_WL_APP_SRC "/wayland-trierarch"
+/* Staged under /run/wayland - immune to user-runtime-dir@0 overmounts */
+#define DS_WL_CONTAINER_SOCKET  "run/wayland/wayland-trierarch"
+
 /* android.c */
 void android_optimizations(int enable);
 void android_remount_data_suid(void);
@@ -19,6 +31,24 @@ void ds_anland_daemon_stop(struct ds_config *cfg);
 int ds_setup_anland_socket(struct ds_config *cfg);
 void ds_anland_load_sock(struct ds_config *cfg);
 
+/* ---------------------------------------------------------------------------
+ * wayland.c
+ *
+ * No daemon to start/stop: the Wayland compositor runs inside the Droidspaces
+ * Android app as libwayland-compositor.so.  The backend's job is purely to
+ * bridge the socket that the app-side compositor creates into the container.
+ * ---------------------------------------------------------------------------*/
+
+int ds_setup_wayland_socket(void);
+int ds_start_dmabuf_device_report(void);
+int ds_setup_wayland_ime(void);
+void ds_wayland_env_restore(struct ds_config *cfg);
+void ds_wayland_env_save(FILE *f, struct ds_config *cfg);
+int ds_setup_session(void);
+int check_wayland_needs(void);
+int ds_setup_pipewire_socket(void);
+int ds_pipewire_env_restore(void);
+void ds_pipewire_env_save(FILE *f);
 /* zygone.c. Zygone's own paths: ZG_DIR "/lock" in its src/session/session.c
  * and its src/include/guest_files.h. */
 #define DS_ZYGONE_BIN "/data/local/zygone/bin/zygone"

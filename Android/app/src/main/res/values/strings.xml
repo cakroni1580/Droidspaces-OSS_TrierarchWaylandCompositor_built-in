@@ -97,6 +97,7 @@
     <string name="duration_hours_minutes">%1$d h %2$d min</string>
     <string name="duration_minutes">%1$d min</string>
     <string name="duration_seconds">%1$d s</string>
+    <string name="wayland_display">Wayland</string>
 
     <!-- Backend Status Card -->
     <string name="root_unavailable">Root access is unavailable</string>
@@ -206,6 +207,7 @@
     <string name="ipv6_off">IPv6 off</string>
     <string name="hw_access_option">HW access</string>
     <string name="gpu_option">GPU</string>
+    <string name="wayland_option">Wayland</string>
     <string name="volatile_option">Volatile</string>
     <string name="cgroupv1_option">Cgroup v1</string>
     <string name="privileged_option">Privileged</string>
@@ -258,6 +260,14 @@
     <string name="gpu_access_description">Mirror GPU nodes into isolated /dev (no full hardware passthrough)</string>
     <string name="gpu_access_comes_with_hardware">Comes with Hardware access</string>
     <string name="selinux_permissive">SELinux permissive</string>
+    <string name="enable_wayland">Configure Wayland</string>
+    <string name="enable_wayland_description">Bridge Wayland compositor socket into container (requires compositor in Droidspaces app)</string>
+    <string name="wayland_compositor">Wayland Compositor</string>
+    <string name="wayland_compositor_stopped">Disabled while Anland/termux:X11 is on, make sure wayland enabled on settings</string>
+    <string name="wayland_open_display">Open Display</string>
+    <string name="wayland_open_display_summary">View compositor output in fullscreen</string>
+    <string name="wayland_app_name">Droidspaces Wayland</string>
+    <string name="selinux_permissive">SELinux Permissive</string>
     <string name="selinux_permissive_description">Set SELinux permissive</string>
     <string name="allow_userns">Allow sandboxing</string>
     <string name="allow_userns_description">Lets unprivileged Docker, Podman, Flatpak, bwrap and browser sandboxes run inside the container. This weakens isolation, so enable it only for containers you trust.</string>

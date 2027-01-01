@@ -70,6 +70,10 @@ import com.droidspaces.app.ui.screen.ContainerConsoleScreen
 import com.droidspaces.app.ui.screen.ContainerTerminalScreen
 import com.droidspaces.app.ui.viewmodel.ContainerInstallationViewModel
 import com.droidspaces.app.ui.viewmodel.ContainerViewModel
+import com.droidspaces.app.WaylandActivity
+import com.droidspaces.app.wayland.WaylandServiceConnection
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.foundation.layout.fillMaxSize
 import com.droidspaces.app.util.ContainerManager
 import com.droidspaces.app.util.FilePickerUtils
 import com.droidspaces.app.R
@@ -85,6 +89,7 @@ import com.droidspaces.app.ui.screen.JournaldScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import android.content.Intent
 
 /** Every destination of the app. */
 sealed class Screen(val route: String) {
@@ -156,6 +161,8 @@ sealed class Screen(val route: String) {
     data object Terminal : Screen("terminal/{containerName}") {
         fun createRoute(containerName: String) = "terminal/${Uri.encode(containerName)}"
     }
+
+    data object WaylandDisplay : Screen("wayland_display")
 }
 
 /**
@@ -457,6 +464,16 @@ fun DroidspacesNavigation(
                 },
                 onNavigateToTerminal = { containerName ->
                     navController.navigate(Screen.Terminal.createRoute(containerName))
+                    },
+                onNavigateToWaylandDisplay = {
+                    WaylandServiceConnection.start(context)
+
+                    // Activity dibuka secara terpisah dari permintaan start service.
+                    context.startActivity(
+                        Intent(context, WaylandActivity::class.java).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                        }
+                    )
                 }
             )
         }
@@ -813,6 +830,39 @@ fun DroidspacesNavigation(
                     sharedContainerViewModel.refresh()
                 }
             )
+        }
+
+        // Wayland display — global single compositor, no container arg needed
+        composable(
+            route = Screen.WaylandDisplay.route,
+            enterTransition = defaultEnterTransition,
+            exitTransition = defaultExitTransition,
+            popEnterTransition = defaultEnterTransition,
+            popExitTransition = defaultExitTransition,
+        ) {
+            val displayContext = LocalContext.current
+
+            // CONTEXT NOTE:
+            // Compatibility route untuk pemanggilan WaylandDisplay lama.
+            // Jangan membuat WaylandSurfaceView di main process.
+            // Surface dan native compositor harus berada di :wayland.
+
+            LaunchedEffect(Unit) {
+
+                WaylandServiceConnection.start(displayContext)
+
+                displayContext.startActivity(
+                    Intent(
+                       displayContext,
+                       WaylandActivity::class.java
+                    ).apply {
+                       addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                    }
+                )
+
+                // Kembali ke screen sebelumnya setelah Activity dibuka.
+                navController.popBackStack()
+            }
         }
     }
 }

@@ -195,6 +195,11 @@ private fun enabledOptions(context: Context, container: ContainerInfo): String? 
     R.string.hw_access_option.takeIf { container.enableHwAccess },
     R.string.gpu_option.takeIf { container.enableGpuMode && !container.enableHwAccess },
     R.string.anland_option.takeIf { container.enableAnland },
+    R.string.wayland_option.takeIf {
+        container.enableWayland &&
+            com.droidspaces.app.util.Constants.isArm64
+    },
+    R.string.anland_option.takeIf { container.enableAnland },
     R.string.zygone_option.takeIf { container.enableZygone },
     R.string.selinux_permissive.takeIf { container.selinuxPermissive },
     R.string.userns_option.takeIf { container.allowSandboxing },

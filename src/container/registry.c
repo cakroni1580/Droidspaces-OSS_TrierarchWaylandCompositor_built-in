@@ -322,6 +322,9 @@ int ds_feature_needs(size_t cfg_flag_offset) {
 int check_selinux_permissive_needs(void) {
   return ds_feature_needs(offsetof(struct ds_config, selinux_permissive));
 }
+int check_wayland_needs(void) {
+  return ds_feature_needs(offsetof(struct ds_config, wayland));
+}
 
 /* PID file helpers */
 

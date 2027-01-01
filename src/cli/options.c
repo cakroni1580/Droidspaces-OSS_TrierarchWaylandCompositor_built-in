@@ -149,6 +149,7 @@ const struct option long_options[] = {
     {"nat-ip", required_argument, 0, 262},
     {"gpu", no_argument, 0, 263},
     {"anland", no_argument, 0, 283},
+    {"wayland", no_argument, 0, 'W'},
     {"zygone", no_argument, 0, 290},
     {"gateway", required_argument, 0, 274},
     {"gateway-container", required_argument, 0, 274},
@@ -376,6 +377,9 @@ int ds_apply_cli_overrides(int argc, char **argv, struct ds_config *cfg,
       break;
     case 283:
       cfg->anland = 1;
+      break;
+    case 'W':
+      cfg->wayland = 1;
       break;
     case 290:
       cfg->zygone = 1;

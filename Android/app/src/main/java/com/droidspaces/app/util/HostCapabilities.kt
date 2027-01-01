@@ -57,7 +57,10 @@ data class HostCapabilities(
      * [unprivilegedRules] go first. Host networking is not an unprivileged
      * container's to fall back to, so its fallback is NAT, or no network at all.
      */
-    fun coerce(config: ContainerConfigState): ContainerConfigState {
+    fun coerce(
+        config: ContainerConfigState,
+        waylandCompositorEnabled: Boolean = true
+    ): ContainerConfigState {
         val s = unprivilegedRules(config)
         val mode = when {
             s.netMode in supportedNetModes() -> s.netMode
@@ -75,6 +78,10 @@ data class HostCapabilities(
             volatileMode = s.volatileMode && has("overlayfs"),
             allowSandboxing = s.allowSandboxing && has("user_ns"),
             forceCgroupv1 = s.forceCgroupv1 && has("cgroup2"),
+            enableWayland = waylandCompositorEnabled &&
+                 s.enableWayland &&
+                 !zygone &&
+                 !(s.enableAnland && has("anland")),
             // Anland needs the GPU nodes. A config that came with Anland and Zygone both on
             // keeps both: which one was meant is the user's to say, and the backend starts
             // neither until they do.
@@ -113,9 +120,15 @@ data class HostCapabilities(
          * [coerce] for a caller that may have no probe yet. What an unprivileged
          * container cannot have needs no answer from the kernel, so that part always runs.
          */
-        fun coerce(caps: HostCapabilities?, s: ContainerConfigState): ContainerConfigState =
-            caps?.coerce(s) ?: unprivilegedRules(s)
-
+        fun coerce(
+            caps: HostCapabilities?,
+            s: ContainerConfigState,
+            waylandCompositorEnabled: Boolean = true
+        ): ContainerConfigState =
+            caps?.coerce(s, waylandCompositorEnabled) ?: unprivilegedRules(s).let {
+                if (waylandCompositorEnabled) it
+                else it.copy(enableWayland = false)
+        }
         /**
          * What the backend takes from an unprivileged container at start, with a warning:
          * host networking becomes NAT, and hardware access, cgroup v1, Android storage

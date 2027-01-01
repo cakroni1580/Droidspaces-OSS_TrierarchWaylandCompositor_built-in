@@ -147,6 +147,8 @@ int ds_config_load_file(FILE *f, struct ds_config *cfg) {
       cfg->gpu_mode = parse_bool(val);
     } else if (strcmp(key, "enable_anland") == 0) {
       cfg->anland = parse_bool(val);
+    } else if (strcmp(key, "enable_wayland") == 0) {
+      cfg->wayland = parse_bool(val);
     } else if (strcmp(key, "enable_zygone") == 0) {
       cfg->zygone = parse_bool(val);
     } else if (strcmp(key, "selinux_permissive") == 0) {

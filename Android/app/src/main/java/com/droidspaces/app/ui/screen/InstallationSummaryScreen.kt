@@ -99,6 +99,11 @@ fun InstallationSummaryScreen(
             (Icons.Outlined.Devices to R.string.hardware_access).takeIf { config.enableHwAccess },
             (Icons.Outlined.DeveloperBoard to R.string.gpu_access).takeIf { !config.enableHwAccess && config.enableGpuMode },
             (Icons.Outlined.DesktopWindows to R.string.enable_anland).takeIf { config.enableAnland },
+            (Icons.Outlined.DesktopWindows to R.string.enable_anland).takeIf { config.enableAnland },
+            (Icons.Outlined.DesktopWindows to R.string.enable_wayland).takeIf {
+                config.enableWayland &&
+                    android.os.Build.SUPPORTED_64_BIT_ABIS.any { it == "arm64-v8a" }
+            },
             (DsIcons.Zygone to R.string.enable_zygone).takeIf { config.enableZygone },
             (Icons.Outlined.Security to R.string.selinux_permissive).takeIf { config.selinuxPermissive },
             (Icons.Outlined.Groups to R.string.allow_userns).takeIf { config.allowSandboxing },

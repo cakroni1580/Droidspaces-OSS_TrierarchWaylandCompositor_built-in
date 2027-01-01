@@ -220,6 +220,8 @@ int start_rootfs_locked(struct ds_config *cfg, int *lock_fd, int reuse_mount) {
             "Skipping.");
   if (cfg->anland && !is_android())
     ds_warn("--anland is only applicable on Android. Skipping.");
+  if (cfg->wayland && !is_android())
+    ds_warn("--wayland is only applicable on Android. Skipping.");
   if (cfg->zygone && !is_android())
     ds_warn("--zygone is only applicable on Android. Skipping.");
 
