@@ -1,13 +1,4 @@
 /*
- * BEFORE:
- * PipeWire berjalan di Android, tetapi socket belum
- * diintegrasikan ke container.
- *
- * AFTER:
- * Native CLI melakukan bind mount socket PipeWire
- * dan PulseAudio ke container.
- *
- * CONTEXT NOTE:
  * - Dipanggil sebelum pivot_root().
  * - Binary dan lifecycle dikelola Java/Kotlin.
  * - Tidak melakukan spawn atau stop binary.
@@ -291,25 +282,9 @@ int ds_pipewire_env_restore(void)
     return 0;
 }
 
-
-/*
- * CONTEXT NOTE:
- * Dipanggil sebelum pivot_root().
- *
- * Source:
- * Android app files/pipewire-run
- *
- * Target:
- * Guest /tmp/trierarch-pipewire
- */
 int ds_setup_pipewire_socket(void)
 {
     struct stat st;
-
-    /*
-     * PipeWire bersifat opsional.
-     * Container tetap dapat berjalan jika host belum aktif.
-     */
     if (stat(DS_PW_RUNTIME_SOURCE, &st) < 0 ||
         !S_ISDIR(st.st_mode)) {
 
@@ -317,10 +292,6 @@ int ds_setup_pipewire_socket(void)
                DS_PW_RUNTIME_SOURCE);
         return 0;
     }
-
-    /*
-     * Verifikasi kedua endpoint sebelum membuat mount.
-     */
     if (stat(DS_PW_SOCKET_SOURCE, &st) < 0 ||
         !S_ISSOCK(st.st_mode)) {
 
@@ -409,15 +380,6 @@ int ds_setup_pipewire_socket(void)
 
     return 0;
 }
-
-
-/*
- * CONTEXT NOTE:
- * Persist environment melalui mekanisme ds_env_save().
- *
- * Tidak menyimpan path Android ke environment guest.
- * Tidak menimpa XDG_RUNTIME_DIR.
- */
 void ds_pipewire_env_save(FILE *f)
 {
     struct stat st;
