@@ -35,15 +35,19 @@ object PipeWireHostController {
             val path = File(runtime, name)
 
             try {
-                Os.unlink(path.absolutePath)
+                // lstat mendeteksi entry termasuk dangling symlink.
+                Os.lstat(path.absolutePath)
+
+                check(path.delete()) {
+                    "Cannot delete stale runtime entry: $path"
+                }
 
                 Log.i(TAG, "Removed stale runtime entry: $path")
 
             } catch (e: ErrnoException) {
-
                 if (e.errno != OsConstants.ENOENT) {
                     throw IOException(
-                        "Cannot remove stale runtime entry: $path",
+                        "Cannot inspect runtime entry: $path",
                         e
                     )
                 }
