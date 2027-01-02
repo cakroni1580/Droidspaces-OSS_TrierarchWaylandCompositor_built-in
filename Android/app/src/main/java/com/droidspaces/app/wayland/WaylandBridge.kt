@@ -204,6 +204,7 @@ object WaylandBridge {
             )
             return false
         }
+        PipeWireHostController.start(appContext)
         val started = nativeStart(runtime.absolutePath, mode, desktopScalePercent)
         activeBufferMode = if (started) mode else null
         if (started) {
@@ -226,6 +227,7 @@ object WaylandBridge {
             "TrierarchWayland",
             "Native Wayland compositor stopped"
         )
+        PipeWireHostController.stop()
     }
 
     @JvmStatic
