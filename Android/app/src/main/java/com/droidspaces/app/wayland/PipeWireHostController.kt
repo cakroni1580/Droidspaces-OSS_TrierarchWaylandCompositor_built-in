@@ -4,6 +4,9 @@ import android.content.Context
 import android.util.Log
 import java.io.File
 import java.io.IOException
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 
 object PipeWireHostController {
 
@@ -32,12 +35,13 @@ object PipeWireHostController {
             val path = File(runtime, name)
 
             try {
-                // Os.unlink juga dapat menangani dangling symlink.
-                android.system.Os.unlink(path.absolutePath)
+                Os.unlink(path.absolutePath)
 
                 Log.i(TAG, "Removed stale runtime entry: $path")
-            } catch (e: android.system.ErrnoException) {
-                 if (e.errno != android.system.OsConstants.ENOENT) {
+
+            } catch (e: ErrnoException) {
+
+                if (e.errno != OsConstants.ENOENT) {
                     throw IOException(
                         "Cannot remove stale runtime entry: $path",
                         e
