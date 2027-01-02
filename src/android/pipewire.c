@@ -350,16 +350,15 @@ int ds_setup_pipewire_socket(void)
                 DS_PW_SOCKET_SOURCE);
         return -1;
     }
+    if (chmod(DS_PW_SOCKET_SOURCE, 0666) < 0) {
+        ds_warn("[PipeWire] native socket chmod failed: %s",
+                strerror(errno));
+        return -1;
+    }
 
     if (ds_pipewire_socket_ready(DS_PW_SOCKET_SOURCE) < 0) {
         ds_warn("[PipeWire] native socket is not accepting connections: %s: %s",
                 DS_PW_SOCKET_SOURCE, strerror(errno));
-        return -1;
-    }
-
-    if (chmod(DS_PW_SOCKET_SOURCE, 0666) < 0) {
-        ds_warn("[PipeWire] native socket chmod failed: %s",
-                strerror(errno));
         return -1;
     }
 
@@ -371,16 +370,15 @@ int ds_setup_pipewire_socket(void)
                 DS_PW_PULSE_SOURCE);
         return -1;
     }
+    if (chmod(DS_PW_PULSE_SOURCE, 0666) < 0) {
+        ds_warn("[PipeWire] pulse socket chmod failed: %s",
+                strerror(errno));
+        return -1;
+    }
 
     if (ds_pipewire_socket_ready(DS_PW_PULSE_SOURCE) < 0) {
         ds_warn("[PipeWire] pulse socket is not accepting connections: %s: %s",
                 DS_PW_PULSE_SOURCE, strerror(errno));
-        return -1;
-    }
-
-    if (chmod(DS_PW_PULSE_SOURCE, 0666) < 0) {
-        ds_warn("[PipeWire] pulse socket chmod failed: %s",
-                strerror(errno));
         return -1;
     }
 
