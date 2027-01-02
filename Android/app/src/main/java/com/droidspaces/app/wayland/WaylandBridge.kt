@@ -204,8 +204,35 @@ object WaylandBridge {
             )
             return false
         }
-        PipeWireHostController.start(appContext)
-        val started = nativeStart(runtime.absolutePath, mode, desktopScalePercent)
+        if (isRunning && activeBufferMode == mode) {
+            android.util.Log.i(
+                "TrierarchWayland",
+                "Wayland and PipeWire host already running"
+            )
+            return true
+       }
+
+       val started = try {
+            PipeWireHostController.start(appContext)
+
+            nativeStart(
+                runtime.absolutePath,
+                mode,
+                desktopScalePercent
+            )
+         } catch (e: Exception) {
+             android.util.Log.e(
+                 "TrierarchWayland",
+                 "Host startup failed",
+                 e
+            )
+            false
+        }
+
+        if (!started) {
+             PipeWireHostController.stop()
+        }
+
         activeBufferMode = if (started) mode else null
         if (started) {
             lastSurface?.takeIf { it.isValid }?.let { nativeAttachSurface(it) }
