@@ -20,15 +20,6 @@ object PipeWireHostController {
         "pipewire-pulse"
     )
 
-    private val socketNames = listOf(
-        "pipewire-0",
-        "pipewire-0.lock",
-        "pipewire-0-manager",
-        "pipewire-0-manager.lock",
-        "pulse/native",
-        "pulse/native.lock"
-    )
-
     /*
      * CONTEXT NOTE:
      * Blocking startup. Jalankan dari worker thread
@@ -40,25 +31,23 @@ object PipeWireHostController {
         val payload = File(context.filesDir, "pipewire")
         val runtime = File(context.filesDir, "pipewire-run")
 
-        /*
-         * BEFORE:
-         * Setiap start diteruskan ke native Rust.
-         *
-         * AFTER:
-         * Gunakan host yang masih aktif.
-         */
-        if (
-            activeRuntime == runtime &&
-            children.size == components.size &&
-            children.all { it.isAlive } &&
-            socketReady(File(runtime, "pipewire-0")) &&
-            socketReady(File(runtime, "pulse/native"))
-        ) {
-            Log.i(TAG, "PipeWire host already running")
-            return runtime
+        Log.i(TAG, "Starting fresh PipeWire host")
+ 
+        // Stop seluruh child sebelum membersihkan runtime.
+        stop()
+
+        // Bersihkan socket, lock, config, share dan log lama.
+        if (runtime.exists()) {
+            check(runtime.deleteRecursively()) {
+                "Cannot remove old PipeWire runtime: $runtime"
+            }
         }
 
-        stop()
+        check(runtime.mkdirs() || runtime.isDirectory) {
+            "Cannot create PipeWire runtime: $runtime"
+        }
+
+        Log.i(TAG, "Fresh runtime prepared: $runtime")
 
         check(
             context.assets.list(ASSET_ROOT)
@@ -100,14 +89,11 @@ object PipeWireHostController {
                 "Cannot create directory: $dir"
             }
         }
-
         runtime.setReadable(true, false)
         runtime.setExecutable(true, false)
 
         pulse.setReadable(true, false)
         pulse.setExecutable(true, false)
-
-        cleanupSockets(runtime)
 
         /*
          * CONTEXT NOTE:
@@ -259,47 +245,60 @@ object PipeWireHostController {
 
     /*
      * CONTEXT NOTE:
-     * Semua child process dimiliki controller ini.
-     * Stop dilakukan dalam urutan terbalik.
+     * PipeWire lifecycle dimiliki Kotlin controller.
+     * Tidak membutuhkan JNI khusus PipeWire.
      */
     @Synchronized
     fun stop() {
 
-        for (child in children.asReversed()) {
+        Log.i(TAG, "Stopping PipeWire host")
 
+        // Kirim terminate dalam urutan terbalik.
+        for (child in children.asReversed()) {
             if (child.isAlive) {
                 child.destroy()
             }
         }
 
+        // Pastikan seluruh process benar-benar berhenti.
         for (child in children.asReversed()) {
 
             try {
+
                 if (!child.waitFor(
                         500,
                         java.util.concurrent.TimeUnit.MILLISECONDS
                     )
                 ) {
                     child.destroyForcibly()
-                    child.waitFor()
+
+                    check(
+                        child.waitFor(
+                            2000,
+                            java.util.concurrent.TimeUnit.MILLISECONDS
+                        )
+                    ) {
+                        "Cannot terminate PipeWire child process"
+                    }
                 }
+
             } catch (e: InterruptedException) {
+
                 child.destroyForcibly()
                 Thread.currentThread().interrupt()
+
+                throw IOException(
+                    "PipeWire shutdown interrupted",
+                    e
+                )
             }
         }
 
         children.clear()
-
-        activeRuntime?.let {
-            cleanupSockets(it)
-        }
-
         activeRuntime = null
 
         Log.i(TAG, "PipeWire host stopped")
     }
-
     private fun spawn(
         linker: String,
         executable: File,
@@ -409,19 +408,6 @@ object PipeWireHostController {
             "$name exited: ${process.exitValue()}"
         }
     }
-
-    private fun cleanupSockets(runtime: File) {
-
-        for (name in socketNames) {
-
-            val file = File(runtime, name)
-
-            if (file.exists()) {
-                file.delete()
-            }
-        }
-    }
-
     /*
      * CONTEXT NOTE:
      * Archive berasal dari APK sendiri, bukan input guest.
