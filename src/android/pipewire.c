@@ -372,18 +372,7 @@ int ds_setup_pipewire_socket(void)
         return -1;
     }
 
-    /*
-     * Environment proses boot.
-     * Dipulihkan kembali setelah clearenv().
-     */
-    if (ds_pipewire_env_restore() < 0) {
-
-        ds_warn("[PipeWire] guest environment setup failed");
-
-        umount2(DS_PW_RUNTIME_TARGET, MNT_DETACH);
-        return -1;
-    }
-
+    ds_log("[PipeWire] runtime mount retained for post-pivot restore");
     ds_log("[PipeWire] native socket available: /%s",
            DS_PW_SOCKET_TARGET);
 
