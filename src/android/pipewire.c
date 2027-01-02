@@ -199,52 +199,6 @@ static int ds_pipewire_install_pulse_client(void)
 
     return 0;
 }
-/*
- * CONTEXT NOTE:
- * Hanya Unix socket yang diekspos ke guest.
- * Tidak mengekspos executable, library, atau config host.
- */
-static int ds_pipewire_bind_socket(
-    const char *source,
-    const char *target)
-{
-    struct stat st;
-
-    if (stat(source, &st) < 0) {
-        ds_warn("[PipeWire] socket unavailable: %s: %s",
-                source, strerror(errno));
-        return -1;
-    }
-
-    if (!S_ISSOCK(st.st_mode)) {
-        ds_warn("[PipeWire] not a Unix socket: %s", source);
-        errno = ENOTSOCK;
-        return -1;
-    }
-
-    /*
-     * Android app UID berbeda dengan UID container.
-     * Jangan chown socket ke UID guest.
-     */
-    if ((st.st_mode & 0777) != 0666) {
-        if (chmod(source, 0666) < 0) {
-            ds_warn("[PipeWire] chmod failed: %s: %s",
-                    source, strerror(errno));
-            return -1;
-        }
-    }
-
-    /*
-     * Menggunakan helper socket bind milik Droidspaces.
-     */
-    return ds_bind_mount_socket(
-        source,
-        target,
-        0,
-        "PipeWire"
-    );
-}
-
 
 /*
  * CONTEXT NOTE:
@@ -282,9 +236,42 @@ int ds_pipewire_env_restore(void)
     return 0;
 }
 
+/*
+ * BEFORE:
+ *
+ * ds_pipewire_bind_socket(
+ *     DS_PW_SOCKET_SOURCE,
+ *     DS_PW_SOCKET_TARGET);
+ *
+ * ds_pipewire_bind_socket(
+ *     DS_PW_PULSE_SOURCE,
+ *     DS_PW_PULSE_TARGET);
+ *
+ * AFTER:
+ *
+ * Satu directory bind untuk seluruh runtime PipeWire.
+ * Tidak ada individual socket bind.
+ */
+
 int ds_setup_pipewire_socket(void)
 {
     struct stat st;
+
+    /*
+     * CONTEXT NOTE:
+     * PipeWire host lifecycle dimiliki Kotlin.
+     *
+     * Android:
+     *   DS_APP_SRC/pipewire-run
+     *
+     * Guest:
+     *   /run/wayland/pipewire
+     *
+     * Directory bind mempertahankan akses terhadap socket
+     * yang dibuat ulang ketika host PipeWire restart.
+     */
+
+    /* Host audio runtime bersifat opsional. */
     if (stat(DS_PW_RUNTIME_SOURCE, &st) < 0 ||
         !S_ISDIR(st.st_mode)) {
 
@@ -292,6 +279,8 @@ int ds_setup_pipewire_socket(void)
                DS_PW_RUNTIME_SOURCE);
         return 0;
     }
+
+    /* Validasi native PipeWire socket. */
     if (stat(DS_PW_SOCKET_SOURCE, &st) < 0 ||
         !S_ISSOCK(st.st_mode)) {
 
@@ -300,6 +289,21 @@ int ds_setup_pipewire_socket(void)
         return -1;
     }
 
+    /*
+     * Android dan guest menggunakan UID berbeda.
+     * Jangan melakukan chown socket ke UID guest.
+     */
+    if ((st.st_mode & 0777) != 0666) {
+
+        if (chmod(DS_PW_SOCKET_SOURCE, 0666) < 0) {
+
+            ds_warn("[PipeWire] native socket chmod failed: %s",
+                    strerror(errno));
+            return -1;
+        }
+    }
+
+    /* Validasi PulseAudio-compatible socket. */
     if (stat(DS_PW_PULSE_SOURCE, &st) < 0 ||
         !S_ISSOCK(st.st_mode)) {
 
@@ -308,75 +312,85 @@ int ds_setup_pipewire_socket(void)
         return -1;
     }
 
-    /*
-     * Directory dapat diakses root dan regular guest user.
-     */
-    if (mkdir_p(DS_PW_RUNTIME_TARGET, 0755) < 0 ||
-        mkdir_p(DS_PW_RUNTIME_TARGET "/pulse", 0755) < 0) {
+    if ((st.st_mode & 0777) != 0666) {
 
-        ds_warn("[PipeWire] runtime directory creation failed: %s",
+        if (chmod(DS_PW_PULSE_SOURCE, 0666) < 0) {
+
+            ds_warn("[PipeWire] pulse socket chmod failed: %s",
+                    strerror(errno));
+            return -1;
+        }
+    }
+
+    /*
+     * CONTEXT NOTE:
+     * Buat hanya mountpoint runtime.
+     *
+     * Directory pulse dan seluruh socket berasal
+     * langsung dari runtime Android.
+     */
+    if (mkdir_p(DS_PW_RUNTIME_TARGET, 0755) < 0) {
+
+        ds_warn("[PipeWire] runtime mountpoint failed: %s",
                 strerror(errno));
         return -1;
     }
 
     /*
-     * Native PipeWire socket.
+     * AFTER:
+     * Directory bind, mengikuti mekanisme wayland.c.
      */
-    if (ds_pipewire_bind_socket(
-            DS_PW_SOCKET_SOURCE,
-            DS_PW_SOCKET_TARGET) < 0)
-        return -1;
+    if (mount(DS_PW_RUNTIME_SOURCE,
+              DS_PW_RUNTIME_TARGET,
+              NULL,
+              MS_BIND,
+              NULL) < 0) {
 
-    /*
-     * PulseAudio compatibility socket.
-     */
-    if (ds_pipewire_bind_socket(
-            DS_PW_PULSE_SOURCE,
-            DS_PW_PULSE_TARGET) < 0) {
-
-        umount2(DS_PW_SOCKET_TARGET, MNT_DETACH);
+        ds_warn("[PipeWire] runtime bind failed: %s -> /%s: %s",
+                DS_PW_RUNTIME_SOURCE,
+                DS_PW_RUNTIME_TARGET,
+                strerror(errno));
         return -1;
     }
 
+    ds_log("[PipeWire] runtime directory exposed: %s -> /%s",
+           DS_PW_RUNTIME_SOURCE,
+           DS_PW_RUNTIME_TARGET);
+
+    /*
+     * CONTEXT NOTE:
+     * Konfigurasi client tetap dibuat di rootfs guest.
+     * Tidak menggunakan konfigurasi host Android.
+     */
     if (ds_pipewire_disable_guest_pulse() < 0 ||
-        ds_pipewire_install_pulse_client() < 0) {
+        ds_pipewire_install_pulse_client() < 0 ||
+        ds_pipewire_install_environmentd() < 0) {
 
         ds_warn("[PipeWire] guest audio configuration failed");
 
-        umount2(DS_PW_PULSE_TARGET, MNT_DETACH);
-        umount2(DS_PW_SOCKET_TARGET, MNT_DETACH);
+        umount2(DS_PW_RUNTIME_TARGET, MNT_DETACH);
         return -1;
     }
 
     /*
      * Environment proses boot.
-     * Akan dipulihkan kembali setelah clearenv().
+     * Dipulihkan kembali setelah clearenv().
      */
-    if (setenv("PIPEWIRE_RUNTIME_DIR",
-               DS_PW_GUEST_RUNTIME, 1) < 0 ||
-        setenv("PIPEWIRE_REMOTE",
-               "pipewire-0", 1) < 0 ||
-        setenv("PULSE_SERVER",
-               DS_PW_GUEST_PULSE, 1) < 0) {
+    if (ds_pipewire_env_restore() < 0) {
 
-        ds_warn("[PipeWire] setenv failed: %s",
-                strerror(errno));
+        ds_warn("[PipeWire] guest environment setup failed");
+
+        umount2(DS_PW_RUNTIME_TARGET, MNT_DETACH);
         return -1;
     }
 
-    ds_log("[PipeWire] native socket: %s -> /%s",
-           DS_PW_SOCKET_SOURCE,
+    ds_log("[PipeWire] native socket available: /%s",
            DS_PW_SOCKET_TARGET);
 
-    ds_log("[PipeWire] pulse socket: %s -> /%s",
-           DS_PW_PULSE_SOURCE,
+    ds_log("[PipeWire] pulse socket available: /%s",
            DS_PW_PULSE_TARGET);
 
-    if (ds_pipewire_install_environmentd() < 0) {
-        fprintf(stderr,
-                "[pipewire] failed to install systemd user environment\n");
-        return -1;
-    }    
+    ds_log("[PipeWire] guest audio integration ready");
 
     return 0;
 }
