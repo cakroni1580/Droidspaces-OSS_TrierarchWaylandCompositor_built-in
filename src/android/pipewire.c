@@ -51,6 +51,76 @@
 #define DS_PW_GUEST_PULSE \
     "unix:/run/wayland/pipewire/pulse/native"
 
+static int ds_pipewire_disable_guest_pulse(void)
+{
+    static const char *const units[] = {
+        "pulseaudio.service",
+        "pulseaudio.socket",
+        "pipewire-pulse.service",
+        "pipewire-pulse.socket",
+    };
+
+    const char *dir = "etc/systemd/user";
+
+    if (mkdir_p(dir, 0755) < 0) {
+        ds_warn("[PipeWire] cannot create user unit directory: %s",
+                strerror(errno));
+        return -1;
+    }
+
+    for (size_t i = 0;
+         i < sizeof(units) / sizeof(units[0]);
+         ++i) {
+
+        char path[256];
+        struct stat st;
+
+        int n = snprintf(path, sizeof(path),
+                         "%s/%s", dir, units[i]);
+
+        if (n < 0 || (size_t)n >= sizeof(path)) {
+            errno = ENAMETOOLONG;
+            return -1;
+        }
+
+        if (lstat(path, &st) == 0) {
+            if (S_ISLNK(st.st_mode)) {
+                char target[256];
+
+                ssize_t len = readlink(
+                    path, target, sizeof(target) - 1);
+
+                if (len < 0)
+                    return -1;
+
+                target[len] = '\0';
+
+                if (strcmp(target, "/dev/null") == 0)
+                    continue;
+            }
+
+            ds_warn("[PipeWire] preserving existing unit: /%s",
+                    path);
+            return -1;
+        }
+
+        if (errno != ENOENT)
+            return -1;
+
+        if (symlink("/dev/null", path) < 0) {
+            ds_warn("[PipeWire] mask failed: /%s: %s",
+                    path, strerror(errno));
+            return -1;
+        }
+
+        ds_log("[PipeWire] guest unit masked: %s",
+               units[i]);
+    }
+
+    return 0;
+}
+
+
 static int ds_pipewire_install_environmentd(void)
 {
     const char *path =
@@ -99,6 +169,42 @@ static int ds_pipewire_install_environmentd(void)
         unlink(tmp_path);
         return -1;
     }
+
+    return 0;
+}
+
+static int ds_pipewire_install_pulse_client(void)
+{
+    const char *dir = "etc/pulse/client.conf.d";
+    const char *path =
+        "etc/pulse/client.conf.d/90-droidspaces.conf";
+
+    if (mkdir_p(dir, 0755) < 0)
+        return -1;
+
+    FILE *fp = fopen(path, "w");
+
+    if (!fp) {
+        ds_warn("[PipeWire] pulse client config failed: %s",
+                strerror(errno));
+        return -1;
+    }
+
+    int written = fprintf(fp,
+        "# Droidspaces Android Pulse server\n"
+        "default-server = "
+        DS_PW_GUEST_PULSE "\n"
+        "autospawn = no\n"
+    );
+
+    int closed = fclose(fp);
+
+    if (written < 0 || closed != 0) {
+        ds_warn("[PipeWire] pulse client config write failed");
+        return -1;
+    }
+
+    ds_log("[PipeWire] pulse client configured: /%s", path);
 
     return 0;
 }
@@ -257,6 +363,16 @@ int ds_setup_pipewire_socket(void)
             DS_PW_PULSE_SOURCE,
             DS_PW_PULSE_TARGET) < 0) {
 
+        umount2(DS_PW_SOCKET_TARGET, MNT_DETACH);
+        return -1;
+    }
+
+    if (ds_pipewire_disable_guest_pulse() < 0 ||
+        ds_pipewire_install_pulse_client() < 0) {
+
+        ds_warn("[PipeWire] guest audio configuration failed");
+
+        umount2(DS_PW_PULSE_TARGET, MNT_DETACH);
         umount2(DS_PW_SOCKET_TARGET, MNT_DETACH);
         return -1;
     }
