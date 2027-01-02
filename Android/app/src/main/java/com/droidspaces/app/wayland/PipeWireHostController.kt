@@ -178,7 +178,8 @@ object PipeWireHostController {
                 File(share, "wireplumber").absolutePath,
             "WIREPLUMBER_MODULE_DIR" to lib.absolutePath,
             "XDG_DATA_DIRS" to share.absolutePath,
-            "LD_LIBRARY_PATH" to libraryPath
+            "LD_LIBRARY_PATH" to libraryPath,
+            "PIPEWIRE_DEBUG" to "2,mod.access:5,mod.protocol-pulse:5"
         )
 
         try {
