@@ -18,6 +18,34 @@ object PipeWireHostController {
         "aaudio-sink",
         "pipewire-pulse"
     )
+    private fun cleanupSockets(runtime: File) {
+        val names = listOf(
+            "pipewire-0",
+            "pipewire-0.lock",
+            "pipewire-0-manager",
+            "pipewire-0-manager.lock",
+            "pulse/native",
+            "pulse/native.lock"
+        )
+
+        for (name in names) {
+            val path = File(runtime, name)
+
+            try {
+                // Os.unlink juga dapat menangani dangling symlink.
+                android.system.Os.unlink(path.absolutePath)
+
+                Log.i(TAG, "Removed stale runtime entry: $path")
+            } catch (e: android.system.ErrnoException) {
+                 if (e.errno != android.system.OsConstants.ENOENT) {
+                    throw IOException(
+                        "Cannot remove stale runtime entry: $path",
+                        e
+                    )
+                }
+            }
+        }
+    }
 
     /*
      * CONTEXT NOTE:
@@ -31,22 +59,16 @@ object PipeWireHostController {
         val runtime = File(context.filesDir, "pipewire-run")
 
         Log.i(TAG, "Starting fresh PipeWire host")
- 
-        // Stop seluruh child sebelum membersihkan runtime.
+        
         stop()
 
-        // Bersihkan socket, lock, config, share dan log lama.
-        if (runtime.exists()) {
-            check(runtime.deleteRecursively()) {
-                "Cannot remove old PipeWire runtime: $runtime"
-            }
+        check(runtime.isDirectory || runtime.mkdirs()) {
+           "Cannot create PipeWire runtime: $runtime"
         }
 
-        check(runtime.mkdirs() || runtime.isDirectory) {
-            "Cannot create PipeWire runtime: $runtime"
-        }
+        cleanupSockets(runtime)
 
-        Log.i(TAG, "Fresh runtime prepared: $runtime")
+        Log.i(TAG, "PipeWire runtime prepared: $runtime")
 
         check(
             context.assets.list(ASSET_ROOT)
@@ -90,9 +112,10 @@ object PipeWireHostController {
         }
         runtime.setReadable(true, false)
         runtime.setExecutable(true, false)
-
         pulse.setReadable(true, false)
         pulse.setExecutable(true, false)
+        android.system.Os.chmod(runtime.absolutePath, 0x1C9) // 0711
+        android.system.Os.chmod(pulse.absolutePath, 0x1C9)   // 0711
 
         /*
          * CONTEXT NOTE:
@@ -364,26 +387,27 @@ object PipeWireHostController {
     }
 
     private fun socketReady(socket: File): Boolean {
-
-        if (!socket.exists()) {
-            return false
-        }
-
-        /*
-         * CONTEXT NOTE:
-         * File.exists() saja tidak cukup untuk membedakan
-         * socket aktif dengan stale socket.
-         *
-         * Android API 26+ menyediakan android.system.Os.
-         */
         return try {
-
             val stat = android.system.Os.stat(
                 socket.absolutePath
             )
 
-            android.system.OsConstants.S_ISSOCK(stat.st_mode)
+            if (!android.system.OsConstants.S_ISSOCK(stat.st_mode)) {
+                return false
+            }
 
+            android.system.Os.chmod(socket.absolutePath, 0x1B6) // 0666
+
+            android.net.LocalSocket().use { client ->
+                client.connect(
+                    android.net.LocalSocketAddress(
+                        socket.absolutePath,
+                        android.net.LocalSocketAddress.Namespace.FILESYSTEM
+                    )
+                )
+            }
+
+            true
         } catch (_: Exception) {
             false
         }
