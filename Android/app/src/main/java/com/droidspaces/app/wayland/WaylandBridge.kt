@@ -216,18 +216,25 @@ object WaylandBridge {
 
     @JvmStatic
     fun stop() {
-        nativeStop()
+
         android.util.Log.i(
             "TrierarchWayland",
             "Stopping native Wayland compositor"
         )
+
+        nativeStop()
+
+        // CONTEXT NOTE:
+        // PipeWire dikelola Kotlin, bukan JNI compositor.
+        PipeWireHostController.stop()
+
         activeBufferMode = null
         isRunning = false
+
         android.util.Log.i(
             "TrierarchWayland",
-            "Native Wayland compositor stopped"
+            "Wayland compositor and PipeWire host stopped"
         )
-        PipeWireHostController.stop()
     }
 
     @JvmStatic
