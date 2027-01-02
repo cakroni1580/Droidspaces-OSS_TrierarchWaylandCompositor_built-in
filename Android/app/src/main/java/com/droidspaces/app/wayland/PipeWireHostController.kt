@@ -11,7 +11,6 @@ object PipeWireHostController {
     private const val ASSET_ROOT = "pipewire/arm64-v8a"
 
     private val children = mutableListOf<Process>()
-    private var activeRuntime: File? = null
 
     private val components = listOf(
         "pipewire",
@@ -226,11 +225,7 @@ object PipeWireHostController {
             check(children.all { it.isAlive }) {
                 "A PipeWire component exited during startup"
             }
-
-            activeRuntime = runtime
-
             Log.i(TAG, "PipeWire host started")
-
             return runtime
 
         } catch (e: Exception) {
@@ -293,10 +288,7 @@ object PipeWireHostController {
                 )
             }
         }
-
         children.clear()
-        activeRuntime = null
-
         Log.i(TAG, "PipeWire host stopped")
     }
     private fun spawn(
